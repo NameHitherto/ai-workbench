@@ -49,6 +49,17 @@ public class BenchmarkDatasetService {
                     ErrorCode.BENCHMARK_DATASET_NOT_FOUND, "基准数据集不存在: " + datasetId));
   }
 
+  public boolean isDefaultRecommended(BenchmarkDatasetEntity entity) {
+    try {
+      return adapterRegistry
+          .getRequiredDataset(
+              entity.getBenchmarkCode(), entity.getTask(), entity.getLanguage(), entity.getSplit())
+          .defaultRecommended();
+    } catch (BusinessException e) {
+      return false;
+    }
+  }
+
   /**
    * 启动时将各 BenchmarkAdapter 声明的数据集登记到 benchmark_dataset（缺省为 NOT_IMPORTED）。
    */
