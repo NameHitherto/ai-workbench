@@ -183,4 +183,31 @@ public final class AsyncTaskStreamConstants {
      * LLM Provider字段
      */
     public static final String FIELD_LLM_PROVIDER = "llmProvider";
+
+    // ========== 基准数据集导入 Stream 配置 ==========
+
+    /**
+     * 基准数据集导入 Stream Key
+     */
+    public static final String BENCHMARK_IMPORT_STREAM_KEY = "benchmark:import:stream";
+
+    /**
+     * 基准数据集导入 Consumer Group 名称
+     */
+    public static final String BENCHMARK_IMPORT_GROUP_NAME = "benchmark-import-group";
+
+    /**
+     * 基准数据集导入 Consumer 名称前缀
+     */
+    public static final String BENCHMARK_IMPORT_CONSUMER_PREFIX = "benchmark-import-consumer-";
+
+    /**
+     * 基准数据集ID字段
+     */
+    public static final String FIELD_BENCHMARK_DATASET_ID = "datasetId";
+
+    /**
+     * 基准数据集导入代次字段（fencing）
+     */
+    public static final String FIELD_BENCHMARK_IMPORT_ATTEMPT = "importAttempt";
 }

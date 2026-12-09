@@ -364,6 +364,18 @@ app:
       channels: ${APP_VOICE_INTERVIEW_AUDIO_CHANNELS:1}
       chunk-duration: ${APP_VOICE_INTERVIEW_AUDIO_CHUNK_DURATION:2000}  # 2 seconds
 
+  # 基准测试模块配置（数据源地址仅从服务端配置读取，防 SSRF）
+  benchmark:
+    download:
+      allowed-hosts: ${BENCHMARK_DOWNLOAD_ALLOWED_HOSTS:raw.githubusercontent.com}
+      connect-timeout: ${BENCHMARK_DOWNLOAD_CONNECT_TIMEOUT:10s}
+      read-timeout: ${BENCHMARK_DOWNLOAD_READ_TIMEOUT:120s}
+      max-bytes: ${BENCHMARK_DOWNLOAD_MAX_BYTES:64MB}
+    import-batch-size: ${BENCHMARK_IMPORT_BATCH_SIZE:500}
+    logiqa2:
+      source-base-url: ${LOGIQA2_SOURCE_BASE_URL:https://raw.githubusercontent.com/csitfun/LogiQA2.0/main}
+      enable-nli: ${LOGIQA2_ENABLE_NLI:false}
+
 management:
   endpoints:
     web:
