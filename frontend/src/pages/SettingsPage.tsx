@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { llmProviderApi } from '../api/llmProvider';
 import ConfirmDialog from '../components/ConfirmDialog';
+import NetworkProxySection from '../components/settings/NetworkProxySection';
 import type {
   DefaultProvider, ProviderPreset, ProviderItem, CreateProviderRequest, UpdateProviderRequest,
   ProviderTestResult, AsrConfig, TtsConfig, AsrConfigRequest, TtsConfigRequest,
@@ -829,6 +830,9 @@ export default function SettingsPage() {
                   )}
                 </div>
               </div>
+
+              {/* Network proxy settings */}
+              <NetworkProxySection onToast={showToast} />
           </motion.div>
         </AnimatePresence>
       )}
