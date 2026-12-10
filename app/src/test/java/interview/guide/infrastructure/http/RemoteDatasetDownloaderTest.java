@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sun.net.httpserver.HttpServer;
 import interview.guide.common.exception.BusinessException;
 import interview.guide.common.exception.ErrorCode;
+import interview.guide.infrastructure.http.RemoteDatasetDownloader.ConnectivityProbeResult;
 import interview.guide.infrastructure.http.RemoteDatasetDownloader.DownloadPolicy;
 import interview.guide.infrastructure.http.RemoteDatasetDownloader.DownloadedFile;
 import java.io.IOException;
@@ -182,6 +183,51 @@ class RemoteDatasetDownloaderTest {
           () -> downloader.download(baseUrl + "/slow-body", shortTimeout), "超时");
       assertImportFailed(
           () -> downloader.download(baseUrl + "/not-found", shortTimeout), "404");
+    }
+  }
+
+  @Nested
+  @DisplayName("显式代理转发与连通性探测")
+  class ProxyAndProbeTests {
+
+    @Test
+    @DisplayName("配置 HTTP 代理时通过代理服务器完成白名单域名下载与连通性探测")
+    void downloadsAndProbesThroughExplicitHttpProxy() throws Exception {
+      ProxyConfig localProxy = ProxyConfig.parse("http://127.0.0.1:" + server.getAddress().getPort());
+      DownloadPolicy policy = new DownloadPolicy(
+          List.of("proxy-target.example"),
+          Duration.ofSeconds(2),
+          Duration.ofSeconds(2),
+          1024,
+          localProxy);
+
+      try (DownloadedFile downloaded =
+          downloader.download("http://proxy-target.example/ok.jsonl", policy)) {
+        assertThat(downloaded.sizeBytes()).isGreaterThan(0);
+      }
+
+      ConnectivityProbeResult probe =
+          downloader.probeConnectivity("http://proxy-target.example/ok.jsonl", policy);
+      assertThat(probe.success()).isTrue();
+      assertThat(probe.httpStatus()).isEqualTo(200);
+      assertThat(probe.usedProxy()).isTrue();
+    }
+
+    @Test
+    @DisplayName("直连连通性探测返回 HTTP 状态与耗时，且遵循白名单拦截")
+    void probesDirectConnectivityAndEnforcesWhitelist() {
+      DownloadPolicy directPolicy = new DownloadPolicy(
+          List.of("127.0.0.1"), Duration.ofSeconds(2), Duration.ofSeconds(2), 1024);
+
+      ConnectivityProbeResult ok = downloader.probeConnectivity(baseUrl + "/ok.jsonl", directPolicy);
+      assertThat(ok.success()).isTrue();
+      assertThat(ok.httpStatus()).isEqualTo(200);
+      assertThat(ok.usedProxy()).isFalse();
+
+      ConnectivityProbeResult blocked =
+          downloader.probeConnectivity("https://evil.example.invalid/README.md", directPolicy);
+      assertThat(blocked.success()).isFalse();
+      assertThat(blocked.message()).contains("白名单");
     }
   }
 

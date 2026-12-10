@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Proxy;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -47,7 +48,16 @@ public class RemoteDatasetDownloader {
       List<String> allowedHosts,
       Duration connectTimeout,
       Duration readTimeout,
-      long maxBytes) {
+      long maxBytes,
+      ProxyConfig proxy) {
+
+    public DownloadPolicy(
+        List<String> allowedHosts,
+        Duration connectTimeout,
+        Duration readTimeout,
+        long maxBytes) {
+      this(allowedHosts, connectTimeout, readTimeout, maxBytes, null);
+    }
 
     public DownloadPolicy {
       if (allowedHosts == null || allowedHosts.isEmpty()) {
@@ -63,6 +73,16 @@ public class RemoteDatasetDownloader {
         throw new IllegalArgumentException("maxBytes must be positive");
       }
     }
+  }
+
+  /** 代理/直连连通性探测结果。 */
+  public record ConnectivityProbeResult(
+      boolean success,
+      Integer httpStatus,
+      long latencyMs,
+      boolean usedProxy,
+      String resolvedUrl,
+      String message) {
   }
 
   /** 流式下载结果句柄，使用完毕后通过 try-with-resources 自动删除临时文件。 */
@@ -214,15 +234,128 @@ public class RemoteDatasetDownloader {
     }
   }
 
+  /**
+   * 对白名单内的目标地址执行轻量连通性探测（优先 HEAD，遇 405 降级为 Range GET）。
+   * 必须在数据库事务外调用。
+   */
+  public ConnectivityProbeResult probeConnectivity(String url, DownloadPolicy policy) {
+    Set<String> normalizedHosts = normalizeAllowedHosts(policy.allowedHosts());
+    long startedAt = System.nanoTime();
+    boolean expectProxy = policy.proxy() != null;
+    URI currentUri;
+    try {
+      currentUri = parseAndValidateUri(url, normalizedHosts);
+    } catch (BusinessException e) {
+      return new ConnectivityProbeResult(
+          false, null, elapsedMillis(startedAt), expectProxy, url, e.getMessage());
+    }
+
+    for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      HttpURLConnection connection = null;
+      try {
+        connection = openConnection(currentUri, policy, "HEAD");
+        int status = connection.getResponseCode();
+        if (status == HttpURLConnection.HTTP_BAD_METHOD) {
+          connection.disconnect();
+          connection = openConnection(currentUri, policy, "GET");
+          connection.setRequestProperty("Range", "bytes=0-0");
+          status = connection.getResponseCode();
+        }
+
+        if (REDIRECT_STATUSES.contains(status)) {
+          if (hop == MAX_REDIRECTS) {
+            return new ConnectivityProbeResult(
+                false,
+                status,
+                elapsedMillis(startedAt),
+                connection.usingProxy() || expectProxy,
+                currentUri.toString(),
+                "重定向次数超过上限: " + MAX_REDIRECTS);
+          }
+          String location = connection.getHeaderField("Location");
+          if (location == null || location.isBlank()) {
+            return new ConnectivityProbeResult(
+                false,
+                status,
+                elapsedMillis(startedAt),
+                connection.usingProxy() || expectProxy,
+                currentUri.toString(),
+                "重定向响应缺少 Location 头");
+          }
+          URI nextUri = currentUri.resolve(location.trim());
+          validateUri(nextUri, normalizedHosts);
+          currentUri = nextUri;
+          continue;
+        }
+
+        boolean ok = status >= 200 && status < 300;
+        boolean usedProxy = connection.usingProxy() || expectProxy;
+        String msg = ok
+            ? (usedProxy ? "代理连接成功" : "直连成功")
+            : "目标服务器返回异常状态码: HTTP " + status;
+        return new ConnectivityProbeResult(
+            ok, status, elapsedMillis(startedAt), usedProxy, currentUri.toString(), msg);
+      } catch (BusinessException e) {
+        return new ConnectivityProbeResult(
+            false,
+            null,
+            elapsedMillis(startedAt),
+            expectProxy,
+            currentUri.toString(),
+            e.getMessage());
+      } catch (SocketTimeoutException e) {
+        log.warn("[RemoteDatasetDownloader] 连通性测试超时: url={}", currentUri, e);
+        return new ConnectivityProbeResult(
+            false,
+            null,
+            elapsedMillis(startedAt),
+            expectProxy,
+            currentUri.toString(),
+            "连接或读取超时: " + e.getMessage());
+      } catch (IOException e) {
+        log.warn("[RemoteDatasetDownloader] 连通性测试失败: url={}", currentUri, e);
+        return new ConnectivityProbeResult(
+            false,
+            null,
+            elapsedMillis(startedAt),
+            expectProxy,
+            currentUri.toString(),
+            "网络连接失败: " + e.getMessage());
+      } finally {
+        if (connection != null) {
+          connection.disconnect();
+        }
+      }
+    }
+
+    return new ConnectivityProbeResult(
+        false,
+        null,
+        elapsedMillis(startedAt),
+        expectProxy,
+        currentUri.toString(),
+        "连通性测试失败: 超过最大重定向次数");
+  }
+
   private HttpURLConnection openConnection(URI uri, DownloadPolicy policy) throws IOException {
-    HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
-    connection.setRequestMethod("GET");
+    return openConnection(uri, policy, "GET");
+  }
+
+  private HttpURLConnection openConnection(URI uri, DownloadPolicy policy, String method)
+      throws IOException {
+    Proxy javaProxy = policy.proxy() != null ? policy.proxy().toJavaProxy() : Proxy.NO_PROXY;
+    HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection(javaProxy);
+    connection.setRequestMethod(method);
     connection.setInstanceFollowRedirects(false);
     connection.setConnectTimeout(Math.toIntExact(policy.connectTimeout().toMillis()));
     connection.setReadTimeout(Math.toIntExact(policy.readTimeout().toMillis()));
     connection.setRequestProperty("Accept", "text/plain, application/json, */*");
     connection.setRequestProperty("User-Agent", "interview-guide-benchmark-downloader/1.0");
     return connection;
+  }
+
+  private long elapsedMillis(long startedAtNanos) {
+    return Math.max(0L, (System.nanoTime() - startedAtNanos) / 1_000_000L);
   }
 
   private URI parseAndValidateUri(String url, Set<String> normalizedHosts) {
