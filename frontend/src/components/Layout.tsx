@@ -1,6 +1,6 @@
 import {Link, Outlet, useLocation, useNavigate} from 'react-router-dom';
 import {motion} from 'framer-motion';
-import {BookOpen, Calendar, ChevronRight, Database, FileStack, MessageSquare, Moon, Settings, Sparkles, Sun, Users,} from 'lucide-react';
+import {BookOpen, BrainCircuit, Calendar, ChevronRight, Database, FileStack, MessageSquare, Moon, Settings, Sparkles, Sun, Users,} from 'lucide-react';
 import {useTheme} from '../hooks/useTheme';
 import {useState} from 'react';
 import UnifiedInterviewModal, {UnifiedInterviewConfig} from './UnifiedInterviewModal';
@@ -103,6 +103,13 @@ export default function Layout() {
       ],
     },
     {
+      id: 'benchmark',
+      title: '基准',
+      items: [
+        { id: 'logiqa2', path: ROUTES.benchmarkLogiqa2, label: 'LogiQA2.0', icon: BrainCircuit, description: '逻辑推理基准测试' },
+      ],
+    },
+    {
       id: 'system',
       title: '系统',
       items: [
@@ -128,6 +135,9 @@ export default function Layout() {
     }
     if (path === '/knowledgebase') {
       return currentPath === '/knowledgebase' || currentPath === '/knowledgebase/upload';
+    }
+    if (path === ROUTES.benchmarkLogiqa2) {
+      return currentPath.startsWith('/benchmark');
     }
     return currentPath.startsWith(path);
   };

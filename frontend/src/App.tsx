@@ -25,6 +25,7 @@ const VoiceInterviewEvaluationPage = lazy(() => import('./pages/VoiceInterviewEv
 const InterviewSchedulePage = lazy(() => import('./pages/InterviewSchedulePage'));
 const InterviewHubPage = lazy(() => import('./pages/InterviewHubPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const LogiQa2BenchmarkPage = lazy(() => import('./pages/LogiQa2BenchmarkPage'));
 const InterviewDetailPanel = lazy(() => import('./components/InterviewDetailPanel'));
 
 // Loading component
@@ -247,6 +248,9 @@ function App() {
 
             {/* 问答助手（知识库聊天） */}
             <Route path="knowledgebase/chat" element={<KnowledgeBaseQueryPageWrapper />} />
+
+            {/* 基准测试 · LogiQA2.0 */}
+            <Route path={ROUTE_PATTERNS.benchmarkLogiqa2} element={<LogiQa2BenchmarkPage />} />
           </Route>
 
         </Routes>
