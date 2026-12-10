@@ -1,6 +1,8 @@
 package interview.guide.modules.benchmark.config;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -27,6 +29,15 @@ public class BenchmarkProperties {
 
   @Min(1)
   private int importBatchSize = 500;
+
+  /** 单次导入允许跳过的异常行最大占比（超过则判定文件格式不匹配并整批失败）。 */
+  @DecimalMin("0.0")
+  @DecimalMax("1.0")
+  private double maxSkipRatio = 0.20;
+
+  /** 落库并展示给前端的异常行警告最大采样条数。 */
+  @Min(1)
+  private int maxRecordedWarnings = 20;
 
   @Valid
   @NotNull

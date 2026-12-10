@@ -13,10 +13,14 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /** 基准数据集实体，映射 benchmark_dataset 表。 */
 @Data
@@ -69,6 +73,15 @@ public class BenchmarkDatasetEntity {
   private Integer itemCount = 0;
 
   @Builder.Default
+  @Column(name = "skipped_count", nullable = false)
+  private Integer skippedCount = 0;
+
+  @Builder.Default
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "import_warnings", nullable = false)
+  private List<String> importWarnings = new ArrayList<>();
+
+  @Builder.Default
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 20)
   private BenchmarkDatasetStatus status = BenchmarkDatasetStatus.NOT_IMPORTED;
@@ -98,6 +111,12 @@ public class BenchmarkDatasetEntity {
     updatedAt = now;
     if (itemCount == null) {
       itemCount = 0;
+    }
+    if (skippedCount == null) {
+      skippedCount = 0;
+    }
+    if (importWarnings == null) {
+      importWarnings = new ArrayList<>();
     }
     if (status == null) {
       status = BenchmarkDatasetStatus.NOT_IMPORTED;

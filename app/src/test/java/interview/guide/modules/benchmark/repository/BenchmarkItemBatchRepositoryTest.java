@@ -179,6 +179,7 @@ class BenchmarkItemBatchRepositoryTest {
           "old-sha",
           "https://example.test/old",
           10,
+          0,
           now,
           now);
       assertThat(staleReady).isZero();
@@ -190,6 +191,7 @@ class BenchmarkItemBatchRepositoryTest {
           "new-sha",
           "https://example.test/new",
           1572,
+          3,
           now,
           now);
       assertThat(validReady).isEqualTo(1);
@@ -198,6 +200,7 @@ class BenchmarkItemBatchRepositoryTest {
       assertThat(updated.getStatus()).isEqualTo(BenchmarkDatasetStatus.READY);
       assertThat(updated.getContentSha256()).isEqualTo("new-sha");
       assertThat(updated.getItemCount()).isEqualTo(1572);
+      assertThat(updated.getSkippedCount()).isEqualTo(3);
     }
   }
 }

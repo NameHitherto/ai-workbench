@@ -9,7 +9,9 @@ import interview.guide.modules.benchmark.repository.BenchmarkItemBatchRepository
 import interview.guide.modules.benchmark.repository.BenchmarkItemBatchRepository.BatchUpsertRow;
 import interview.guide.modules.benchmark.repository.BenchmarkItemRepository;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,18 +74,38 @@ public class BenchmarkItemPersistenceService {
 
   @Transactional
   public boolean markReady(
-      Long datasetId, int attempt, String sha256, String sourceUrl, int itemCount) {
+      Long datasetId,
+      int attempt,
+      String sha256,
+      String sourceUrl,
+      int itemCount,
+      int skippedCount,
+      List<String> importWarnings) {
     LocalDateTime now = LocalDateTime.now();
-    return datasetRepository.markReadyIfAttemptMatches(
-            datasetId,
-            attempt,
-            BenchmarkDatasetStatus.READY,
-            sha256,
-            sourceUrl,
-            itemCount,
-            now,
-            now)
-        == 1;
+    int updated = datasetRepository.markReadyIfAttemptMatches(
+        datasetId,
+        attempt,
+        BenchmarkDatasetStatus.READY,
+        sha256,
+        sourceUrl,
+        itemCount,
+        Math.max(0, skippedCount),
+        now,
+        now);
+    if (updated != 1) {
+      return false;
+    }
+    datasetRepository
+        .findById(datasetId)
+        .ifPresent(
+            entity -> {
+              if (Objects.equals(entity.getImportAttempt(), attempt)) {
+                entity.setImportWarnings(
+                    importWarnings == null ? new ArrayList<>() : new ArrayList<>(importWarnings));
+                datasetRepository.save(entity);
+              }
+            });
+    return true;
   }
 
   @Transactional

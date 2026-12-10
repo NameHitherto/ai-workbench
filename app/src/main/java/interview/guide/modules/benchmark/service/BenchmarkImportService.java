@@ -164,15 +164,28 @@ public class BenchmarkImportService {
             "[BenchmarkImport] 数据集内容 SHA-256 未变化，跳过重复写入: datasetId={}, items={}",
             datasetId,
             existingCount);
+        int previousSkipped = dataset.getSkippedCount() == null ? 0 : dataset.getSkippedCount();
+        List<String> previousWarnings =
+            dataset.getImportWarnings() == null ? List.of() : dataset.getImportWarnings();
         persistenceService.markReady(
-            datasetId, attempt, downloaded.sha256(), sourceLabel, (int) existingCount);
+            datasetId,
+            attempt,
+            downloaded.sha256(),
+            sourceLabel,
+            (int) existingCount,
+            previousSkipped,
+            previousWarnings);
         return;
       }
     }
 
     int batchSize = Math.max(1, properties.getImportBatchSize());
+    int maxWarnings = Math.max(1, properties.getMaxRecordedWarnings());
     List<BatchUpsertRow> batch = new ArrayList<>(batchSize);
+    List<String> warnings = new ArrayList<>();
+    int nonEmptyLines = 0;
     int parsedCount = 0;
+    int skippedCount = 0;
     int affectedCount = 0;
 
     try (BufferedReader reader =
@@ -185,8 +198,33 @@ public class BenchmarkImportService {
         if (cleaned.isEmpty()) {
           continue;
         }
-        JsonNode node = parseJsonObject(cleaned, lineNo);
-        NormalizedItem normalized = adapter.parse(descriptor, lineNo, node);
+        nonEmptyLines++;
+
+        NormalizedItem normalized;
+        JsonNode parsedNode = null;
+        try {
+          parsedNode = parseJsonObject(cleaned, lineNo);
+          normalized = adapter.parse(descriptor, lineNo, parsedNode);
+        } catch (BusinessException e) {
+          skippedCount++;
+          String warning = formatSkipWarning(parsedNode, e.getMessage());
+          if (warnings.size() < maxWarnings) {
+            warnings.add(warning);
+            log.warn(
+                "[BenchmarkImport] 跳过源数据异常行: datasetId={}, lineNo={}, detail={}",
+                datasetId,
+                lineNo,
+                warning);
+          } else {
+            log.debug(
+                "[BenchmarkImport] 跳过源数据异常行（超出采样上限）: datasetId={}, lineNo={}, detail={}",
+                datasetId,
+                lineNo,
+                warning);
+          }
+          continue;
+        }
+
         batch.add(toBatchRow(normalized));
         parsedCount++;
 
@@ -203,9 +241,25 @@ public class BenchmarkImportService {
           ErrorCode.BENCHMARK_IMPORT_FAILED, "读取数据集文件失败: " + e.getMessage());
     }
 
-    if (parsedCount == 0) {
-      throw new BusinessException(ErrorCode.BENCHMARK_IMPORT_FAILED, "数据集文件中没有有效题目记录");
+    if (nonEmptyLines == 0 || parsedCount == 0) {
+      String hint = warnings.isEmpty() ? "" : "（首条异常: " + warnings.getFirst() + "）";
+      throw new BusinessException(ErrorCode.BENCHMARK_IMPORT_FAILED, "数据集文件中没有有效题目记录" + hint);
     }
+
+    double skipRatio = (double) skippedCount / nonEmptyLines;
+    if (skippedCount > 0 && skipRatio > properties.getMaxSkipRatio()) {
+      String firstWarning = warnings.isEmpty() ? "" : "；首条异常: " + warnings.getFirst();
+      throw new BusinessException(
+          ErrorCode.BENCHMARK_IMPORT_FAILED,
+          String.format(
+              "数据集异常行比例过高（跳过 %d / %d 条，占比 %.1f%%，超过上限 %.0f%%），已中止导入%s",
+              skippedCount,
+              nonEmptyLines,
+              skipRatio * 100.0,
+              properties.getMaxSkipRatio() * 100.0,
+              firstWarning));
+    }
+
     if (!batch.isEmpty()) {
       affectedCount += persistenceService.upsertBatch(datasetId, batch);
       batch.clear();
@@ -214,15 +268,45 @@ public class BenchmarkImportService {
     int totalItems = Math.toIntExact(persistenceService.countItems(datasetId));
     boolean updated =
         persistenceService.markReady(
-            datasetId, attempt, downloaded.sha256(), sourceLabel, totalItems);
+            datasetId,
+            attempt,
+            downloaded.sha256(),
+            sourceLabel,
+            totalItems,
+            skippedCount,
+            warnings);
     log.info(
-        "[BenchmarkImport] 数据集入库完成: datasetId={}, attempt={}, parsed={}, affected={}, total={}, markedReady={}",
+        "[BenchmarkImport] 数据集入库完成: datasetId={}, attempt={}, parsed={}, skipped={}, affected={}, total={}, markedReady={}",
         datasetId,
         attempt,
         parsedCount,
+        skippedCount,
         affectedCount,
         totalItems,
         updated);
+  }
+
+  private String formatSkipWarning(JsonNode node, String errorMessage) {
+    String base = errorMessage == null ? "记录解析失败" : errorMessage.trim();
+    if (node != null && node.isObject()) {
+      String sourceId = extractIdHint(node, "example_id");
+      if (sourceId == null) {
+        sourceId = extractIdHint(node, "id");
+      }
+      if (sourceId != null) {
+        return "[ID=" + sourceId + "] " + base;
+      }
+    }
+    return base;
+  }
+
+  private String extractIdHint(JsonNode node, String field) {
+    JsonNode idNode = node.get(field);
+    if (idNode == null || idNode.isNull() || idNode.isObject() || idNode.isArray()) {
+      return null;
+    }
+    String text = idNode.asString().trim();
+    return text.isEmpty() ? null : text;
   }
 
   private JsonNode parseJsonObject(String line, int lineNo) {

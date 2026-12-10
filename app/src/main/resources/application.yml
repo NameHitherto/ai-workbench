@@ -372,6 +372,8 @@ app:
       read-timeout: ${BENCHMARK_DOWNLOAD_READ_TIMEOUT:30s}
       max-bytes: ${BENCHMARK_DOWNLOAD_MAX_BYTES:64MB}
     import-batch-size: ${BENCHMARK_IMPORT_BATCH_SIZE:500}
+    max-skip-ratio: ${BENCHMARK_IMPORT_MAX_SKIP_RATIO:0.20}
+    max-recorded-warnings: ${BENCHMARK_IMPORT_MAX_RECORDED_WARNINGS:20}
     logiqa2:
       source-base-url: ${LOGIQA2_SOURCE_BASE_URL:https://raw.githubusercontent.com/csitfun/LogiQA2.0/main}
       enable-nli: ${LOGIQA2_ENABLE_NLI:false}

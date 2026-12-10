@@ -156,14 +156,16 @@ class BenchmarkImportServiceTest {
       when(downloader.download(anyString(), any())).thenReturn(downloaded);
       when(persistenceService.upsertBatch(eq(1L), anyList())).thenReturn(2, 1);
       when(persistenceService.countItems(1L)).thenReturn(3L);
-      when(persistenceService.markReady(eq(1L), eq(2), eq("sha-new"), anyString(), eq(3)))
+      when(persistenceService.markReady(
+              eq(1L), eq(2), eq("sha-new"), anyString(), eq(3), eq(0), eq(List.of())))
           .thenReturn(true);
 
       importService.executeRemoteImport(1L, 2);
 
       // batchSize=2，3 条记录拆成 2 批（2 条 + 1 条）
       verify(persistenceService, times(2)).upsertBatch(eq(1L), anyList());
-      verify(persistenceService).markReady(eq(1L), eq(2), eq("sha-new"), anyString(), eq(3));
+      verify(persistenceService)
+          .markReady(eq(1L), eq(2), eq("sha-new"), anyString(), eq(3), eq(0), eq(List.of()));
       assertThat(Files.exists(tempFile)).isFalse();
     }
 
@@ -182,7 +184,8 @@ class BenchmarkImportServiceTest {
       importService.executeRemoteImport(1L, 3);
 
       verify(persistenceService, never()).upsertBatch(anyLong(), anyList());
-      verify(persistenceService).markReady(eq(1L), eq(3), eq("same-sha"), anyString(), eq(1572));
+      verify(persistenceService)
+          .markReady(eq(1L), eq(3), eq("same-sha"), anyString(), eq(1572), eq(0), eq(List.of()));
     }
 
     @Test
@@ -204,7 +207,82 @@ class BenchmarkImportServiceTest {
                 assertThat(be.getMessage()).contains("第 1 行");
               });
       verify(persistenceService, never())
-          .markReady(anyLong(), anyInt(), anyString(), anyString(), anyInt());
+          .markReady(anyLong(), anyInt(), anyString(), anyString(), anyInt(), anyInt(), anyList());
+    }
+
+    @Test
+    @DisplayName("少量源数据异常行（如空选项）行级跳过并记录审计警告，保留原始行号入库其余题目")
+    void skipsIsolatedDirtyRowsAndRecordsAuditWarnings() throws IOException {
+      BenchmarkDatasetEntity dataset = BenchmarkDatasetEntity.builder()
+          .id(2L)
+          .benchmarkCode("LOGIQA2")
+          .task("MRC")
+          .language("zh")
+          .split("dev")
+          .displayName("LogiQA 2.0 MRC (中文 · dev)")
+          .status(BenchmarkDatasetStatus.IMPORTING)
+          .importAttempt(1)
+          .build();
+      when(datasetRepository.findById(2L)).thenReturn(Optional.of(dataset));
+
+      // 5 行中 1 行空选项（20% <= 20% 上限），应跳过第 2 行（example_id=11214）并正常入库其余 4 条
+      String jsonl = """
+          {"example_id":1,"answer":0,"text":"材料1","question":"问题1","options":["甲","乙","丙","丁"]}
+          {"example_id":11214,"answer":1,"text":"残缺材料","question":"以下哪一项最合乎逻辑？","options":["选项A","","","记录"]}
+          {"example_id":3,"answer":2,"text":"材料3","question":"问题3","options":["甲","乙","丙","丁"]}
+          {"example_id":4,"answer":3,"text":"材料4","question":"问题4","options":["甲","乙","丙","丁"]}
+          {"example_id":5,"answer":0,"text":"材料5","question":"问题5","options":["甲","乙","丙","丁"]}
+          """;
+      Path tempFile = writeTempJsonl(jsonl);
+      DownloadedFile downloaded = new DownloadedFile(
+          tempFile, "sha-zh", jsonl.length(), "https://example.test/dev_zh.txt");
+      when(downloader.download(anyString(), any())).thenReturn(downloaded);
+      when(persistenceService.upsertBatch(eq(2L), anyList())).thenReturn(2);
+      when(persistenceService.countItems(2L)).thenReturn(4L);
+      when(persistenceService.markReady(
+              eq(2L), eq(1), eq("sha-zh"), anyString(), eq(4), eq(1), anyList()))
+          .thenReturn(true);
+
+      importService.executeRemoteImport(2L, 1);
+
+      @SuppressWarnings("unchecked")
+      ArgumentCaptor<List<String>> warningsCaptor = ArgumentCaptor.forClass(List.class);
+      verify(persistenceService)
+          .markReady(eq(2L), eq(1), eq("sha-zh"), anyString(), eq(4), eq(1), warningsCaptor.capture());
+      assertThat(warningsCaptor.getValue()).hasSize(1);
+      assertThat(warningsCaptor.getValue().getFirst())
+          .contains("ID=11214")
+          .contains("第 2 行")
+          .contains("options[1]");
+    }
+
+    @Test
+    @DisplayName("异常行占比超过 maxSkipRatio 时触发熔断并抛出 BENCHMARK_IMPORT_FAILED")
+    void abortsWhenSkippedRowRatioExceedsThreshold() throws IOException {
+      BenchmarkDatasetEntity dataset = sampleDataset(1L, BenchmarkDatasetStatus.IMPORTING, 1, null);
+      when(datasetRepository.findById(1L)).thenReturn(Optional.of(dataset));
+
+      // 3 行里 2 行损坏（66.7% > 20%）
+      String jsonl = """
+          {"id":1,"answer":0,"text":"t1","question":"q1","options":["a","b","c","d"]}
+          {"id":2,"answer":1,"text":"t2","question":"q2","options":["a","","","d"]}
+          {not-valid-json}
+          """;
+      Path tempFile = writeTempJsonl(jsonl);
+      DownloadedFile downloaded = new DownloadedFile(
+          tempFile, "sha-corrupt", jsonl.length(), "https://example.test/corrupt.txt");
+      when(downloader.download(anyString(), any())).thenReturn(downloaded);
+
+      assertThatThrownBy(() -> importService.executeRemoteImport(1L, 1))
+          .isInstanceOf(BusinessException.class)
+          .satisfies(
+              ex -> {
+                BusinessException be = (BusinessException) ex;
+                assertThat(be.getCode()).isEqualTo(ErrorCode.BENCHMARK_IMPORT_FAILED.getCode());
+                assertThat(be.getMessage()).contains("异常行比例过高");
+              });
+      verify(persistenceService, never())
+          .markReady(anyLong(), anyInt(), anyString(), anyString(), anyInt(), anyInt(), anyList());
     }
 
     @Test

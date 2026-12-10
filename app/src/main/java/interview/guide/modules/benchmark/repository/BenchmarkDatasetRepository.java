@@ -47,6 +47,7 @@ public interface BenchmarkDatasetRepository extends JpaRepository<BenchmarkDatas
              d.contentSha256 = :sha256,
              d.sourceUrl = :sourceUrl,
              d.itemCount = :itemCount,
+             d.skippedCount = :skippedCount,
              d.lastError = null,
              d.importedAt = :importedAt,
              d.updatedAt = :now
@@ -60,6 +61,7 @@ public interface BenchmarkDatasetRepository extends JpaRepository<BenchmarkDatas
       @Param("sha256") String sha256,
       @Param("sourceUrl") String sourceUrl,
       @Param("itemCount") int itemCount,
+      @Param("skippedCount") int skippedCount,
       @Param("importedAt") LocalDateTime importedAt,
       @Param("now") LocalDateTime now);
 
