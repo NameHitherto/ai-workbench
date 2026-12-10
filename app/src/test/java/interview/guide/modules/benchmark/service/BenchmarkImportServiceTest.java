@@ -16,7 +16,11 @@ import static org.mockito.Mockito.when;
 
 import interview.guide.common.exception.BusinessException;
 import interview.guide.common.exception.ErrorCode;
+import interview.guide.infrastructure.http.NetworkProxyResolver;
+import interview.guide.infrastructure.http.NetworkProxyScope;
+import interview.guide.infrastructure.http.ProxyConfig;
 import interview.guide.infrastructure.http.RemoteDatasetDownloader;
+import interview.guide.infrastructure.http.RemoteDatasetDownloader.DownloadPolicy;
 import interview.guide.infrastructure.http.RemoteDatasetDownloader.DownloadedFile;
 import interview.guide.infrastructure.redis.RedisService;
 import interview.guide.modules.benchmark.adapter.BenchmarkAdapterRegistry;
@@ -39,6 +43,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.redisson.api.stream.StreamMessageId;
 import tools.jackson.databind.ObjectMapper;
 
@@ -51,6 +56,7 @@ class BenchmarkImportServiceTest {
   private BenchmarkItemPersistenceService persistenceService;
   private BenchmarkImportStreamProducer producer;
   private RemoteDatasetDownloader downloader;
+  private NetworkProxyResolver proxyResolver;
   private BenchmarkImportService importService;
 
   @BeforeEach
@@ -63,6 +69,8 @@ class BenchmarkImportServiceTest {
     persistenceService = mock(BenchmarkItemPersistenceService.class);
     producer = mock(BenchmarkImportStreamProducer.class);
     downloader = mock(RemoteDatasetDownloader.class);
+    proxyResolver = mock(NetworkProxyResolver.class);
+    when(proxyResolver.resolveForScope(NetworkProxyScope.BENCHMARK_DOWNLOAD)).thenReturn(null);
     importService = new BenchmarkImportService(
         properties,
         adapterRegistry,
@@ -70,6 +78,7 @@ class BenchmarkImportServiceTest {
         persistenceService,
         producer,
         downloader,
+        proxyResolver,
         new ObjectMapper());
   }
 
@@ -196,6 +205,30 @@ class BenchmarkImportServiceTest {
               });
       verify(persistenceService, never())
           .markReady(anyLong(), anyInt(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Benchmark 作用域启用代理时，将代理配置透传至 RemoteDatasetDownloader")
+    void passesResolvedBenchmarkProxyToDownloader() throws IOException {
+      BenchmarkDatasetEntity dataset =
+          sampleDataset(1L, BenchmarkDatasetStatus.IMPORTING, 2, "same-sha");
+      when(datasetRepository.findById(1L)).thenReturn(Optional.of(dataset));
+
+      ProxyConfig expectedProxy = ProxyConfig.parse("http://127.0.0.1:7890");
+      when(proxyResolver.resolveForScope(NetworkProxyScope.BENCHMARK_DOWNLOAD))
+          .thenReturn(expectedProxy);
+
+      Path tempFile = writeTempJsonl("ignored");
+      DownloadedFile downloaded =
+          new DownloadedFile(tempFile, "same-sha", 7, "https://example.test/test.txt");
+      when(downloader.download(anyString(), any())).thenReturn(downloaded);
+      when(persistenceService.countItems(1L)).thenReturn(10L);
+
+      importService.executeRemoteImport(1L, 2);
+
+      ArgumentCaptor<DownloadPolicy> captor = ArgumentCaptor.forClass(DownloadPolicy.class);
+      verify(downloader).download(anyString(), captor.capture());
+      assertThat(captor.getValue().proxy()).isEqualTo(expectedProxy);
     }
   }
 

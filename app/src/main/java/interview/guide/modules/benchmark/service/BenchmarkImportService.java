@@ -2,6 +2,9 @@ package interview.guide.modules.benchmark.service;
 
 import interview.guide.common.exception.BusinessException;
 import interview.guide.common.exception.ErrorCode;
+import interview.guide.infrastructure.http.NetworkProxyResolver;
+import interview.guide.infrastructure.http.NetworkProxyScope;
+import interview.guide.infrastructure.http.ProxyConfig;
 import interview.guide.infrastructure.http.RemoteDatasetDownloader;
 import interview.guide.infrastructure.http.RemoteDatasetDownloader.DownloadPolicy;
 import interview.guide.infrastructure.http.RemoteDatasetDownloader.DownloadedFile;
@@ -50,6 +53,7 @@ public class BenchmarkImportService {
   private final BenchmarkItemPersistenceService persistenceService;
   private final BenchmarkImportStreamProducer importStreamProducer;
   private final RemoteDatasetDownloader remoteDatasetDownloader;
+  private final NetworkProxyResolver networkProxyResolver;
   private final ObjectMapper objectMapper;
 
   /**
@@ -83,17 +87,21 @@ public class BenchmarkImportService {
         dataset.getBenchmarkCode(), dataset.getTask(), dataset.getLanguage(), dataset.getSplit());
     String sourceUrl = adapter.resolveSourceUrl(descriptor);
 
+    ProxyConfig proxy =
+        networkProxyResolver.resolveForScope(NetworkProxyScope.BENCHMARK_DOWNLOAD);
     DownloadPolicy policy = new DownloadPolicy(
         properties.getDownload().getAllowedHosts(),
         properties.getDownload().getConnectTimeout(),
         properties.getDownload().getReadTimeout(),
-        properties.getDownload().getMaxBytes().toBytes());
+        properties.getDownload().getMaxBytes().toBytes(),
+        proxy);
 
     log.info(
-        "[BenchmarkImport] 开始下载远程数据集: datasetId={}, attempt={}, url={}",
+        "[BenchmarkImport] 开始下载远程数据集: datasetId={}, attempt={}, url={}, proxy={}",
         datasetId,
         attempt,
-        sourceUrl);
+        sourceUrl,
+        proxy != null ? proxy.displayEndpoint() : "DIRECT");
     try (DownloadedFile downloaded = remoteDatasetDownloader.download(sourceUrl, policy)) {
       ingestDownloadedFile(dataset, attempt, adapter, descriptor, downloaded, sourceUrl);
     }

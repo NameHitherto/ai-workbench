@@ -369,7 +369,7 @@ app:
     download:
       allowed-hosts: ${BENCHMARK_DOWNLOAD_ALLOWED_HOSTS:raw.githubusercontent.com}
       connect-timeout: ${BENCHMARK_DOWNLOAD_CONNECT_TIMEOUT:10s}
-      read-timeout: ${BENCHMARK_DOWNLOAD_READ_TIMEOUT:120s}
+      read-timeout: ${BENCHMARK_DOWNLOAD_READ_TIMEOUT:30s}
       max-bytes: ${BENCHMARK_DOWNLOAD_MAX_BYTES:64MB}
     import-batch-size: ${BENCHMARK_IMPORT_BATCH_SIZE:500}
     logiqa2:

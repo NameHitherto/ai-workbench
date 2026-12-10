@@ -42,7 +42,7 @@ public class BenchmarkProperties {
     private Duration connectTimeout = Duration.ofSeconds(10);
 
     @NotNull
-    private Duration readTimeout = Duration.ofSeconds(120);
+    private Duration readTimeout = Duration.ofSeconds(30);
 
     @NotNull
     private DataSize maxBytes = DataSize.ofMegabytes(64);
