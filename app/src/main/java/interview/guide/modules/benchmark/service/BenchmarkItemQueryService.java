@@ -9,18 +9,16 @@ import interview.guide.modules.benchmark.model.BenchmarkItemEntity;
 import interview.guide.modules.benchmark.model.BenchmarkItemPageResponse;
 import interview.guide.modules.benchmark.model.BenchmarkItemSummaryResponse;
 import interview.guide.modules.benchmark.model.BenchmarkTagCountResponse;
-import interview.guide.modules.benchmark.model.BenchmarkTrialSummaryDTO;
 import interview.guide.modules.benchmark.repository.BenchmarkItemQueryRepository;
 import interview.guide.modules.benchmark.repository.BenchmarkItemQueryRepository.ItemSummaryRow;
 import interview.guide.modules.benchmark.repository.BenchmarkItemQueryRepository.PagedItemRows;
 import interview.guide.modules.benchmark.repository.BenchmarkItemRepository;
 import java.util.List;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 基准题库只读浏览服务（分页筛选、标签统计、题目详情与历史作答）。 */
+/** 基准题库只读浏览服务（分页筛选、标签统计、题目详情）。 */
 @Service
 @RequiredArgsConstructor
 public class BenchmarkItemQueryService {
@@ -35,68 +33,51 @@ public class BenchmarkItemQueryService {
   private final BenchmarkItemQueryRepository itemQueryRepository;
   private final BenchmarkMapper benchmarkMapper;
 
-  /**
-   * 分页查询指定数据集下的题目摘要，批量关联每题最近一次作答结果。
-   */
+  /** 分页查询指定数据集下的题目摘要。 */
   @Transactional(readOnly = true)
   public BenchmarkItemPageResponse listItems(
-      Long datasetId,
-      int page,
-      int size,
-      String keyword,
-      String tag,
-      Boolean evaluated) {
+      Long datasetId, int page, int size, String keyword, String tag) {
     validatePagination(page, size);
     datasetService.getDatasetOrThrow(datasetId);
 
-    PagedItemRows paged =
-        itemQueryRepository.findPage(datasetId, keyword, tag, evaluated, page, size);
+    PagedItemRows paged = itemQueryRepository.findPage(datasetId, keyword, tag, page, size);
     if (paged.rows().isEmpty()) {
       int totalPages = calculateTotalPages(paged.total(), size);
       return new BenchmarkItemPageResponse(List.of(), page, size, paged.total(), totalPages);
     }
 
-    List<Long> itemIds = paged.rows().stream().map(ItemSummaryRow::id).toList();
-    Map<Long, BenchmarkTrialSummaryDTO> latestTrialMap =
-        itemQueryRepository.findLatestTrialsByItemIds(itemIds);
-
-    List<BenchmarkItemSummaryResponse> items = paged.rows().stream()
-        .map(row -> toSummaryResponse(row, latestTrialMap.get(row.id())))
-        .toList();
+    List<BenchmarkItemSummaryResponse> items =
+        paged.rows().stream().map(this::toSummaryResponse).toList();
 
     int totalPages = calculateTotalPages(paged.total(), size);
     return new BenchmarkItemPageResponse(items, page, size, paged.total(), totalPages);
   }
 
-  /**
-   * 查询单道题详情及其历史作答列表。
-   */
+  /** 查询单道题详情。 */
   @Transactional(readOnly = true)
   public BenchmarkItemDetailResponse getItemDetail(Long itemId) {
-    BenchmarkItemEntity item = itemRepository
-        .findById(itemId)
-        .orElseThrow(
-            () ->
-                new BusinessException(
-                    ErrorCode.BENCHMARK_ITEM_NOT_FOUND, "基准题目不存在: " + itemId));
+    BenchmarkItemEntity item =
+        itemRepository
+            .findById(itemId)
+            .orElseThrow(
+                () ->
+                    new BusinessException(
+                        ErrorCode.BENCHMARK_ITEM_NOT_FOUND, "基准题目不存在: " + itemId));
 
-    Long datasetId = item.getDatasetId() != null
-        ? item.getDatasetId()
-        : (item.getDataset() != null ? item.getDataset().getId() : null);
-    BenchmarkDatasetEntity dataset = datasetId != null
-        ? datasetService.getDatasetOrThrow(datasetId)
-        : item.getDataset();
+    Long datasetId =
+        item.getDatasetId() != null
+            ? item.getDatasetId()
+            : (item.getDataset() != null ? item.getDataset().getId() : null);
+    BenchmarkDatasetEntity dataset =
+        datasetId != null ? datasetService.getDatasetOrThrow(datasetId) : item.getDataset();
     if (dataset == null) {
       throw new BusinessException(ErrorCode.BENCHMARK_DATASET_NOT_FOUND, "题目所属基准数据集不存在");
     }
 
-    List<BenchmarkTrialSummaryDTO> trials = itemQueryRepository.findTrialsByItemId(itemId);
-    return benchmarkMapper.toItemDetailResponse(item, dataset, trials);
+    return benchmarkMapper.toItemDetailResponse(item, dataset);
   }
 
-  /**
-   * 查询指定数据集的推理类型标签与各标签题目数。
-   */
+  /** 查询指定数据集的推理类型标签与各标签题目数。 */
   @Transactional(readOnly = true)
   public List<BenchmarkTagCountResponse> listTags(Long datasetId) {
     datasetService.getDatasetOrThrow(datasetId);
@@ -113,8 +94,7 @@ public class BenchmarkItemQueryService {
     }
   }
 
-  private BenchmarkItemSummaryResponse toSummaryResponse(
-      ItemSummaryRow row, BenchmarkTrialSummaryDTO latestTrial) {
+  private BenchmarkItemSummaryResponse toSummaryResponse(ItemSummaryRow row) {
     return new BenchmarkItemSummaryResponse(
         row.id(),
         row.datasetId(),
@@ -123,8 +103,7 @@ public class BenchmarkItemQueryService {
         truncatePreview(row.question(), QUESTION_PREVIEW_MAX_LENGTH),
         truncatePreview(row.context(), CONTEXT_PREVIEW_MAX_LENGTH),
         row.optionCount(),
-        row.tags(),
-        latestTrial);
+        row.tags());
   }
 
   private int calculateTotalPages(long total, int size) {

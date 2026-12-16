@@ -11,6 +11,4 @@ public record BenchmarkItemSummaryResponse(
     String questionPreview,
     String contextPreview,
     int optionCount,
-    List<String> tags,
-    BenchmarkTrialSummaryDTO latestTrial) {
-}
+    List<String> tags) {}

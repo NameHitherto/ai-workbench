@@ -6,8 +6,6 @@ import interview.guide.modules.benchmark.model.BenchmarkDatasetResponse;
 import interview.guide.modules.benchmark.model.BenchmarkInfoResponse;
 import interview.guide.modules.benchmark.model.BenchmarkItemDetailResponse;
 import interview.guide.modules.benchmark.model.BenchmarkItemEntity;
-import interview.guide.modules.benchmark.model.BenchmarkTrialSummaryDTO;
-import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
@@ -32,11 +30,8 @@ public interface BenchmarkMapper {
   @Mapping(target = "split", source = "dataset.split")
   @Mapping(target = "createdAt", source = "item.createdAt")
   @Mapping(target = "updatedAt", source = "item.updatedAt")
-  @Mapping(target = "trials", source = "trials")
   BenchmarkItemDetailResponse toItemDetailResponse(
-      BenchmarkItemEntity item,
-      BenchmarkDatasetEntity dataset,
-      List<BenchmarkTrialSummaryDTO> trials);
+      BenchmarkItemEntity item, BenchmarkDatasetEntity dataset);
 
   default BenchmarkInfoResponse toBenchmarkInfoResponse(BenchmarkAdapter adapter) {
     return new BenchmarkInfoResponse(

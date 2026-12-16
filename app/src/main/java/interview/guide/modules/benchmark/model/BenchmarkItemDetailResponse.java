@@ -3,7 +3,7 @@ package interview.guide.modules.benchmark.model;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** 基准题目详情响应（含历史作答摘要）。 */
+/** 基准题目详情响应。 */
 public record BenchmarkItemDetailResponse(
     Long id,
     Long datasetId,
@@ -20,6 +20,4 @@ public record BenchmarkItemDetailResponse(
     String goldAnswer,
     List<String> tags,
     LocalDateTime createdAt,
-    LocalDateTime updatedAt,
-    List<BenchmarkTrialSummaryDTO> trials) {
-}
+    LocalDateTime updatedAt) {}

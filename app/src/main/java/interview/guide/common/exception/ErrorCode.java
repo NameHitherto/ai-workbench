@@ -87,12 +87,7 @@ public enum ErrorCode {
     BENCHMARK_DATASET_NOT_FOUND(20001, "基准数据集不存在"),
     BENCHMARK_IMPORT_IN_PROGRESS(20002, "数据集正在导入中，请勿重复操作"),
     BENCHMARK_IMPORT_FAILED(20003, "基准数据集导入失败"),
-    BENCHMARK_DATASET_NOT_READY(20004, "基准数据集尚未就绪，请先导入"),
-    BENCHMARK_ITEM_NOT_FOUND(20005, "基准题目不存在"),
-    BENCHMARK_RUN_NOT_FOUND(20006, "基准测试运行记录不存在"),
-    BENCHMARK_RUN_STATE_INVALID(20007, "当前基准测试运行状态不允许该操作"),
-    BENCHMARK_TRIAL_NOT_FOUND(20008, "基准测试单题记录不存在"),
-    BENCHMARK_CONFIG_INVALID(20009, "基准测试配置无效");
+    BENCHMARK_ITEM_NOT_FOUND(20005, "基准题目不存在");
 
     private final Integer code;
     private final String message;

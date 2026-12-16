@@ -15,11 +15,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 基准题库浏览控制器（分页列表、推理类型标签统计、题目详情与历史作答）。 */
+/** 基准题库浏览控制器（分页列表、推理类型标签统计、题目详情）。 */
 @RestController
 @RequestMapping("/api/benchmark")
 @RequiredArgsConstructor
-@Tag(name = "基准题库浏览", description = "分页筛选题库、统计推理类型标签、查看题目详情与历史作答")
+@Tag(name = "基准题库浏览", description = "分页筛选题库、统计推理类型标签、查看题目详情")
 public class BenchmarkItemController {
 
   private final BenchmarkItemQueryService itemQueryService;
@@ -31,10 +31,8 @@ public class BenchmarkItemController {
       @RequestParam(value = "page", defaultValue = "0") int page,
       @RequestParam(value = "size", defaultValue = "20") int size,
       @RequestParam(value = "keyword", required = false) String keyword,
-      @RequestParam(value = "tag", required = false) String tag,
-      @RequestParam(value = "evaluated", required = false) Boolean evaluated) {
-    return Result.success(
-        itemQueryService.listItems(datasetId, page, size, keyword, tag, evaluated));
+      @RequestParam(value = "tag", required = false) String tag) {
+    return Result.success(itemQueryService.listItems(datasetId, page, size, keyword, tag));
   }
 
   @GetMapping("/datasets/{id}/tags")
@@ -44,7 +42,7 @@ public class BenchmarkItemController {
   }
 
   @GetMapping("/items/{itemId}")
-  @Operation(summary = "获取基准题目详情及历史作答摘要")
+  @Operation(summary = "获取基准题目详情")
   public Result<BenchmarkItemDetailResponse> getItemDetail(@PathVariable("itemId") Long itemId) {
     return Result.success(itemQueryService.getItemDetail(itemId));
   }
