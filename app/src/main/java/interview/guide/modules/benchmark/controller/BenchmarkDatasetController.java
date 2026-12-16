@@ -49,9 +49,10 @@ public class BenchmarkDatasetController {
   @GetMapping("/benchmarks")
   @Operation(summary = "获取已注册的基准测试列表")
   public Result<List<BenchmarkInfoResponse>> listBenchmarks() {
-    List<BenchmarkInfoResponse> list = datasetService.listBenchmarks().stream()
-        .map(benchmarkMapper::toBenchmarkInfoResponse)
-        .toList();
+    List<BenchmarkInfoResponse> list =
+        datasetService.listBenchmarks().stream()
+            .map(benchmarkMapper::toBenchmarkInfoResponse)
+            .toList();
     return Result.success(list);
   }
 
@@ -59,9 +60,8 @@ public class BenchmarkDatasetController {
   @Operation(summary = "获取基准数据集及导入状态列表")
   public Result<List<BenchmarkDatasetResponse>> listDatasets(
       @RequestParam(value = "benchmark", required = false) String benchmarkCode) {
-    List<BenchmarkDatasetResponse> list = datasetService.listDatasets(benchmarkCode).stream()
-        .map(this::toDatasetResponse)
-        .toList();
+    List<BenchmarkDatasetResponse> list =
+        datasetService.listDatasets(benchmarkCode).stream().map(this::toDatasetResponse).toList();
     return Result.success(list);
   }
 
@@ -82,9 +82,7 @@ public class BenchmarkDatasetController {
     return Result.success(toDatasetResponse(entity));
   }
 
-  @PostMapping(
-      value = "/datasets/{id}/import-file",
-      consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @PostMapping(value = "/datasets/{id}/import-file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @Operation(summary = "上传本地 JSONL/TXT 数据集文件进行兜底导入")
   @RateLimit(
       dimension = RateLimit.Dimension.GLOBAL,
@@ -108,8 +106,7 @@ public class BenchmarkDatasetController {
       return Result.success(toDatasetResponse(entity));
     } catch (IOException e) {
       log.error("[BenchmarkDatasetController] 读取上传文件流失败: datasetId={}", id, e);
-      throw new BusinessException(
-          ErrorCode.BENCHMARK_IMPORT_FAILED, "读取上传文件失败: " + e.getMessage());
+      throw new BusinessException(ErrorCode.BENCHMARK_IMPORT_FAILED, "读取上传文件失败: " + e.getMessage());
     }
   }
 
@@ -124,8 +121,7 @@ public class BenchmarkDatasetController {
     String lower = filename.trim().toLowerCase(Locale.ROOT);
     boolean allowed = ALLOWED_EXTENSIONS.stream().anyMatch(lower::endsWith);
     if (!allowed) {
-      throw new BusinessException(
-          ErrorCode.BAD_REQUEST, "仅支持上传 .txt / .jsonl / .json 格式的基准数据集文件");
+      throw new BusinessException(ErrorCode.BAD_REQUEST, "仅支持上传 .txt / .jsonl / .json 格式的基准数据集文件");
     }
   }
 }

@@ -17,14 +17,15 @@ import org.springframework.stereotype.Repository;
 /**
  * 基准题目批量 upsert 仓库。
  *
- * <p>PostgreSQL 使用单条 INSERT ... ON CONFLICT DO UPDATE (仅 content_hash 变更时更新)，
- * 规避 IDENTITY 主键下 JPA 无法批处理的问题；H2 测试环境自动降级为批量查询 + 批量写，保持语义一致。
+ * <p>PostgreSQL 使用单条 INSERT ... ON CONFLICT DO UPDATE (仅 content_hash 变更时更新)， 规避 IDENTITY 主键下 JPA
+ * 无法批处理的问题；H2 测试环境自动降级为批量查询 + 批量写，保持语义一致。
  */
 @Repository
 @RequiredArgsConstructor
 public class BenchmarkItemBatchRepository {
 
-  private static final String POSTGRES_UPSERT_SQL = """
+  private static final String POSTGRES_UPSERT_SQL =
+      """
       INSERT INTO benchmark_item (
         dataset_id, source_id, seq_no, context, question,
         options, gold_answer, tags, raw_payload, content_hash,
@@ -47,7 +48,8 @@ public class BenchmarkItemBatchRepository {
       WHERE benchmark_item.content_hash <> EXCLUDED.content_hash
       """;
 
-  private static final String H2_INSERT_SQL = """
+  private static final String H2_INSERT_SQL =
+      """
       INSERT INTO benchmark_item (
         dataset_id, source_id, seq_no, context, question,
         options, gold_answer, tags, raw_payload, content_hash,
@@ -59,7 +61,8 @@ public class BenchmarkItemBatchRepository {
       )
       """;
 
-  private static final String H2_UPDATE_SQL = """
+  private static final String H2_UPDATE_SQL =
+      """
       UPDATE benchmark_item
          SET seq_no = ?,
              context = ?,
@@ -87,12 +90,9 @@ public class BenchmarkItemBatchRepository {
       String goldAnswer,
       String tagsJson,
       String rawPayloadJson,
-      String contentHash) {
-  }
+      String contentHash) {}
 
-  /**
-   * 批量写入或按 content_hash 幂等更新题目，返回实际插入或更新的行数。
-   */
+  /** 批量写入或按 content_hash 幂等更新题目，返回实际插入或更新的行数。 */
   public int upsertBatch(Long datasetId, List<BatchUpsertRow> rows) {
     if (rows == null || rows.isEmpty()) {
       return 0;
@@ -123,19 +123,20 @@ public class BenchmarkItemBatchRepository {
       if (existingHash == null) {
         inserts.add(toInsertParams(datasetId, row, now));
       } else if (!existingHash.equals(row.contentHash())) {
-        updates.add(new Object[] {
-          row.seqNo(),
-          row.context(),
-          row.question(),
-          row.optionsJson(),
-          row.goldAnswer(),
-          row.tagsJson(),
-          row.rawPayloadJson(),
-          row.contentHash(),
-          now,
-          datasetId,
-          row.sourceId()
-        });
+        updates.add(
+            new Object[] {
+              row.seqNo(),
+              row.context(),
+              row.question(),
+              row.optionsJson(),
+              row.goldAnswer(),
+              row.tagsJson(),
+              row.rawPayloadJson(),
+              row.contentHash(),
+              now,
+              datasetId,
+              row.sourceId()
+            });
       }
     }
 
@@ -151,8 +152,11 @@ public class BenchmarkItemBatchRepository {
 
   private Map<String, String> findExistingHashes(Long datasetId, List<BatchUpsertRow> rows) {
     String placeholders = String.join(",", Collections.nCopies(rows.size(), "?"));
-    String sql = "SELECT source_id, content_hash FROM benchmark_item "
-        + "WHERE dataset_id = ? AND source_id IN (" + placeholders + ")";
+    String sql =
+        "SELECT source_id, content_hash FROM benchmark_item "
+            + "WHERE dataset_id = ? AND source_id IN ("
+            + placeholders
+            + ")";
     Object[] params = new Object[rows.size() + 1];
     params[0] = datasetId;
     for (int i = 0; i < rows.size(); i++) {

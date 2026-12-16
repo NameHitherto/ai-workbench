@@ -51,8 +51,9 @@ class BenchmarkDatasetControllerTest {
         new BenchmarkDatasetService(registry, datasetRepository);
     importService = mock(BenchmarkImportService.class);
     BenchmarkMapper mapper = Mappers.getMapper(BenchmarkMapper.class);
-    controller = new BenchmarkDatasetController(
-        datasetService, importService, mapper, new FileValidationService(), properties);
+    controller =
+        new BenchmarkDatasetController(
+            datasetService, importService, mapper, new FileValidationService(), properties);
   }
 
   private BenchmarkDatasetEntity entity(
@@ -127,8 +128,12 @@ class BenchmarkDatasetControllerTest {
     @Test
     @DisplayName("本地上传校验扩展名：拒绝非法后缀，合法 .txt 委托给 ImportService")
     void validatesUploadedFileExtensionAndDelegates() {
-      MockMultipartFile invalidFile = new MockMultipartFile(
-          "file", "malware.exe", "application/octet-stream", "abc".getBytes(StandardCharsets.UTF_8));
+      MockMultipartFile invalidFile =
+          new MockMultipartFile(
+              "file",
+              "malware.exe",
+              "application/octet-stream",
+              "abc".getBytes(StandardCharsets.UTF_8));
 
       assertThatThrownBy(() -> controller.importFromFile(1L, invalidFile))
           .isInstanceOf(BusinessException.class)
@@ -138,11 +143,9 @@ class BenchmarkDatasetControllerTest {
                       .isEqualTo(ErrorCode.BAD_REQUEST.getCode()));
       verify(importService, never()).importFromUploadedStream(any(), any(), any());
 
-      MockMultipartFile validFile = new MockMultipartFile(
-          "file",
-          "test.txt",
-          "text/plain",
-          "{\"id\":1}\n".getBytes(StandardCharsets.UTF_8));
+      MockMultipartFile validFile =
+          new MockMultipartFile(
+              "file", "test.txt", "text/plain", "{\"id\":1}\n".getBytes(StandardCharsets.UTF_8));
       when(importService.importFromUploadedStream(eq(1L), any(), eq("test.txt")))
           .thenReturn(entity(1L, "test", BenchmarkDatasetStatus.READY, 1));
 

@@ -60,9 +60,7 @@ public class BenchmarkDatasetService {
     }
   }
 
-  /**
-   * 启动时将各 BenchmarkAdapter 声明的数据集登记到 benchmark_dataset（缺省为 NOT_IMPORTED）。
-   */
+  /** 启动时将各 BenchmarkAdapter 声明的数据集登记到 benchmark_dataset（缺省为 NOT_IMPORTED）。 */
   @Transactional
   public void syncAdapterDatasets() {
     for (BenchmarkAdapter adapter : adapterRegistry.listAll()) {
@@ -106,18 +104,19 @@ public class BenchmarkDatasetService {
   }
 
   private void insertNotImported(DatasetDescriptor descriptor, String resolvedUrl) {
-    BenchmarkDatasetEntity entity = BenchmarkDatasetEntity.builder()
-        .benchmarkCode(descriptor.benchmarkCode())
-        .task(descriptor.task())
-        .language(descriptor.language())
-        .split(descriptor.split())
-        .displayName(descriptor.displayName())
-        .license(descriptor.license())
-        .sourceUrl(resolvedUrl)
-        .status(BenchmarkDatasetStatus.NOT_IMPORTED)
-        .itemCount(0)
-        .importAttempt(0)
-        .build();
+    BenchmarkDatasetEntity entity =
+        BenchmarkDatasetEntity.builder()
+            .benchmarkCode(descriptor.benchmarkCode())
+            .task(descriptor.task())
+            .language(descriptor.language())
+            .split(descriptor.split())
+            .displayName(descriptor.displayName())
+            .license(descriptor.license())
+            .sourceUrl(resolvedUrl)
+            .status(BenchmarkDatasetStatus.NOT_IMPORTED)
+            .itemCount(0)
+            .importAttempt(0)
+            .build();
     try {
       datasetRepository.saveAndFlush(entity);
       log.info(

@@ -38,9 +38,7 @@ import org.hibernate.type.SqlTypes;
           name = "uk_benchmark_item_dataset_source",
           columnNames = {"dataset_id", "source_id"})
     },
-    indexes = {
-      @Index(name = "idx_benchmark_item_dataset_seq", columnList = "dataset_id,seq_no")
-    })
+    indexes = {@Index(name = "idx_benchmark_item_dataset_seq", columnList = "dataset_id,seq_no")})
 public class BenchmarkItemEntity {
 
   @Id

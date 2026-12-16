@@ -37,19 +37,16 @@ class BenchmarkItemBatchRepositoryTest {
   })
   @EnableTransactionManagement
   @EntityScan(basePackageClasses = {BenchmarkDatasetEntity.class, BenchmarkItemEntity.class})
-  @EnableJpaRepositories(basePackageClasses = {BenchmarkDatasetRepository.class, BenchmarkItemRepository.class})
+  @EnableJpaRepositories(
+      basePackageClasses = {BenchmarkDatasetRepository.class, BenchmarkItemRepository.class})
   @Import(BenchmarkItemBatchRepository.class)
-  static class Config {
-  }
+  static class Config {}
 
-  @Autowired
-  private BenchmarkDatasetRepository datasetRepository;
+  @Autowired private BenchmarkDatasetRepository datasetRepository;
 
-  @Autowired
-  private BenchmarkItemRepository itemRepository;
+  @Autowired private BenchmarkItemRepository itemRepository;
 
-  @Autowired
-  private BenchmarkItemBatchRepository batchRepository;
+  @Autowired private BenchmarkItemBatchRepository batchRepository;
 
   private BenchmarkDatasetEntity dataset;
 
@@ -57,14 +54,16 @@ class BenchmarkItemBatchRepositoryTest {
   void setUp() {
     itemRepository.deleteAllInBatch();
     datasetRepository.deleteAllInBatch();
-    dataset = datasetRepository.save(BenchmarkDatasetEntity.builder()
-        .benchmarkCode("LOGIQA2")
-        .task("MRC")
-        .language("en")
-        .split("test")
-        .displayName("LogiQA 2.0 MRC (English · test)")
-        .license("CC BY-NC-SA 4.0")
-        .build());
+    dataset =
+        datasetRepository.save(
+            BenchmarkDatasetEntity.builder()
+                .benchmarkCode("LOGIQA2")
+                .task("MRC")
+                .language("en")
+                .split("test")
+                .displayName("LogiQA 2.0 MRC (English · test)")
+                .license("CC BY-NC-SA 4.0")
+                .build());
   }
 
   @Nested
@@ -74,22 +73,24 @@ class BenchmarkItemBatchRepositoryTest {
     @Test
     @DisplayName("首次批量插入后可通过 JPA 正确反序列化 JSON 字段")
     void insertsAndDeserializesJsonFields() {
-      List<BatchUpsertRow> rows = List.of(
-          new BatchUpsertRow(
-              "2920",
-              1,
-              "One seminar had 18 participants.",
-              "Which can be concluded?",
-              "[\"Opt A\",\"Opt B\",\"Opt C\",\"Opt D\"]",
-              "D",
-              "[\"Sufficient Conditional Reasoning\"]",
-              "{\"id\":2920,\"answer\":3}",
-              "hash-v1"));
+      List<BatchUpsertRow> rows =
+          List.of(
+              new BatchUpsertRow(
+                  "2920",
+                  1,
+                  "One seminar had 18 participants.",
+                  "Which can be concluded?",
+                  "[\"Opt A\",\"Opt B\",\"Opt C\",\"Opt D\"]",
+                  "D",
+                  "[\"Sufficient Conditional Reasoning\"]",
+                  "{\"id\":2920,\"answer\":3}",
+                  "hash-v1"));
 
       int affected = batchRepository.upsertBatch(dataset.getId(), rows);
 
       assertThat(affected).isEqualTo(1);
-      List<BenchmarkItemEntity> items = itemRepository.findByDatasetIdOrderBySeqNoAsc(dataset.getId());
+      List<BenchmarkItemEntity> items =
+          itemRepository.findByDatasetIdOrderBySeqNoAsc(dataset.getId());
       assertThat(items).hasSize(1);
       BenchmarkItemEntity saved = items.getFirst();
       assertThat(saved.getSourceId()).isEqualTo("2920");
@@ -103,39 +104,40 @@ class BenchmarkItemBatchRepositoryTest {
     @Test
     @DisplayName("内容哈希未变时幂等跳过；内容变更时原地更新且保留主键 ID")
     void skipsUnchangedAndUpdatesChangedInPlace() {
-      BatchUpsertRow initial = new BatchUpsertRow(
-          "100",
-          1,
-          "ctx-1",
-          "q-1",
-          "[\"A1\",\"B1\",\"C1\",\"D1\"]",
-          "A",
-          "[]",
-          "{\"id\":100}",
-          "hash-1");
+      BatchUpsertRow initial =
+          new BatchUpsertRow(
+              "100",
+              1,
+              "ctx-1",
+              "q-1",
+              "[\"A1\",\"B1\",\"C1\",\"D1\"]",
+              "A",
+              "[]",
+              "{\"id\":100}",
+              "hash-1");
       batchRepository.upsertBatch(dataset.getId(), List.of(initial));
-      Long originalId = itemRepository.findByDatasetIdAndSourceId(dataset.getId(), "100")
-          .orElseThrow()
-          .getId();
+      Long originalId =
+          itemRepository.findByDatasetIdAndSourceId(dataset.getId(), "100").orElseThrow().getId();
 
       int unchangedAffected = batchRepository.upsertBatch(dataset.getId(), List.of(initial));
       assertThat(unchangedAffected).isZero();
 
-      BatchUpsertRow modified = new BatchUpsertRow(
-          "100",
-          1,
-          "ctx-2",
-          "q-2",
-          "[\"A2\",\"B2\",\"C2\",\"D2\"]",
-          "B",
-          "[\"Categorical Reasoning\"]",
-          "{\"id\":100,\"answer\":1}",
-          "hash-2");
+      BatchUpsertRow modified =
+          new BatchUpsertRow(
+              "100",
+              1,
+              "ctx-2",
+              "q-2",
+              "[\"A2\",\"B2\",\"C2\",\"D2\"]",
+              "B",
+              "[\"Categorical Reasoning\"]",
+              "{\"id\":100,\"answer\":1}",
+              "hash-2");
       int updatedAffected = batchRepository.upsertBatch(dataset.getId(), List.of(modified));
 
       assertThat(updatedAffected).isEqualTo(1);
-      BenchmarkItemEntity reloaded = itemRepository.findByDatasetIdAndSourceId(dataset.getId(), "100")
-          .orElseThrow();
+      BenchmarkItemEntity reloaded =
+          itemRepository.findByDatasetIdAndSourceId(dataset.getId(), "100").orElseThrow();
       assertThat(reloaded.getId()).isEqualTo(originalId);
       assertThat(reloaded.getQuestion()).isEqualTo("q-2");
       assertThat(reloaded.getGoldAnswer()).isEqualTo("B");
@@ -156,44 +158,48 @@ class BenchmarkItemBatchRepositoryTest {
       datasetRepository.saveAndFlush(dataset);
 
       LocalDateTime now = LocalDateTime.now();
-      int staleImporting = datasetRepository.markImportingIfAttemptMatches(
-          dataset.getId(),
-          1,
-          BenchmarkDatasetStatus.IMPORTING,
-          List.of(BenchmarkDatasetStatus.QUEUED),
-          now);
+      int staleImporting =
+          datasetRepository.markImportingIfAttemptMatches(
+              dataset.getId(),
+              1,
+              BenchmarkDatasetStatus.IMPORTING,
+              List.of(BenchmarkDatasetStatus.QUEUED),
+              now);
       assertThat(staleImporting).isZero();
 
-      int validImporting = datasetRepository.markImportingIfAttemptMatches(
-          dataset.getId(),
-          2,
-          BenchmarkDatasetStatus.IMPORTING,
-          List.of(BenchmarkDatasetStatus.QUEUED),
-          now);
+      int validImporting =
+          datasetRepository.markImportingIfAttemptMatches(
+              dataset.getId(),
+              2,
+              BenchmarkDatasetStatus.IMPORTING,
+              List.of(BenchmarkDatasetStatus.QUEUED),
+              now);
       assertThat(validImporting).isEqualTo(1);
 
-      int staleReady = datasetRepository.markReadyIfAttemptMatches(
-          dataset.getId(),
-          1,
-          BenchmarkDatasetStatus.READY,
-          "old-sha",
-          "https://example.test/old",
-          10,
-          0,
-          now,
-          now);
+      int staleReady =
+          datasetRepository.markReadyIfAttemptMatches(
+              dataset.getId(),
+              1,
+              BenchmarkDatasetStatus.READY,
+              "old-sha",
+              "https://example.test/old",
+              10,
+              0,
+              now,
+              now);
       assertThat(staleReady).isZero();
 
-      int validReady = datasetRepository.markReadyIfAttemptMatches(
-          dataset.getId(),
-          2,
-          BenchmarkDatasetStatus.READY,
-          "new-sha",
-          "https://example.test/new",
-          1572,
-          3,
-          now,
-          now);
+      int validReady =
+          datasetRepository.markReadyIfAttemptMatches(
+              dataset.getId(),
+              2,
+              BenchmarkDatasetStatus.READY,
+              "new-sha",
+              "https://example.test/new",
+              1572,
+              3,
+              now,
+              now);
       assertThat(validReady).isEqualTo(1);
 
       BenchmarkDatasetEntity updated = datasetRepository.findById(dataset.getId()).orElseThrow();

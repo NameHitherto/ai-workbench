@@ -12,5 +12,4 @@ public record NormalizedItem(
     List<String> options,
     String goldAnswer,
     List<String> tags,
-    JsonNode rawPayload) {
-}
+    JsonNode rawPayload) {}

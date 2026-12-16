@@ -23,5 +23,4 @@ public record BenchmarkDatasetResponse(
     LocalDateTime importedAt,
     LocalDateTime createdAt,
     LocalDateTime updatedAt,
-    boolean defaultRecommended) {
-}
+    boolean defaultRecommended) {}

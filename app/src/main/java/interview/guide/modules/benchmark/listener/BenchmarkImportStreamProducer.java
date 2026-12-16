@@ -14,8 +14,7 @@ public class BenchmarkImportStreamProducer
 
   private final BenchmarkItemPersistenceService persistenceService;
 
-  public record ImportTaskPayload(Long datasetId, int importAttempt) {
-  }
+  public record ImportTaskPayload(Long datasetId, int importAttempt) {}
 
   public BenchmarkImportStreamProducer(
       RedisService redisService, BenchmarkItemPersistenceService persistenceService) {

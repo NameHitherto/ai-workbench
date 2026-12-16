@@ -47,22 +47,12 @@ public class BenchmarkAdapterRegistry {
     BenchmarkAdapter adapter = getRequired(benchmarkCode);
     return adapter.datasets().stream()
         .filter(
-            d ->
-                d.task().equals(task)
-                    && d.language().equals(language)
-                    && d.split().equals(split))
+            d -> d.task().equals(task) && d.language().equals(language) && d.split().equals(split))
         .findFirst()
         .orElseThrow(
             () ->
                 new BusinessException(
                     ErrorCode.BENCHMARK_DATASET_NOT_FOUND,
-                    "未找到基准数据集定义: "
-                        + benchmarkCode
-                        + "/"
-                        + task
-                        + "/"
-                        + language
-                        + "/"
-                        + split));
+                    "未找到基准数据集定义: " + benchmarkCode + "/" + task + "/" + language + "/" + split));
   }
 }

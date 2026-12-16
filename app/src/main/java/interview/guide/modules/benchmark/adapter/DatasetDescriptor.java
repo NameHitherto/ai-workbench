@@ -20,5 +20,4 @@ public record DatasetDescriptor(
     String displayName,
     String relativePath,
     String license,
-    boolean defaultRecommended) {
-}
+    boolean defaultRecommended) {}
