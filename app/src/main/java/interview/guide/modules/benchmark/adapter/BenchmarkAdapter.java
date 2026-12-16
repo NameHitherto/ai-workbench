@@ -1,7 +1,6 @@
 package interview.guide.modules.benchmark.adapter;
 
 import java.util.List;
-import java.util.Map;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -24,10 +23,4 @@ public interface BenchmarkAdapter {
   String resolveSourceUrl(DatasetDescriptor descriptor);
 
   NormalizedItem parse(DatasetDescriptor descriptor, int lineNo, JsonNode raw);
-
-  PromptSpec prompt(DatasetDescriptor descriptor);
-
-  Map<String, Object> promptVariables(NormalizedItem item);
-
-  AnswerExtraction extract(DatasetDescriptor descriptor, String modelOutput, int optionCount);
 }
