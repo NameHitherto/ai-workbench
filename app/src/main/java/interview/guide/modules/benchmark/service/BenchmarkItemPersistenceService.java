@@ -82,21 +82,22 @@ public class BenchmarkItemPersistenceService {
       int skippedCount,
       List<String> importWarnings) {
     LocalDateTime now = LocalDateTime.now();
-    int updated = datasetRepository.markReadyIfAttemptMatches(
-        datasetId,
-        attempt,
-        BenchmarkDatasetStatus.READY,
-        sha256,
-        sourceUrl,
-        itemCount,
-        Math.max(0, skippedCount),
-        now,
-        now);
+    int updated =
+        datasetRepository.markReadyIfAttemptMatches(
+            datasetId,
+            attempt,
+            BenchmarkDatasetStatus.READY,
+            sha256,
+            sourceUrl,
+            itemCount,
+            Math.max(0, skippedCount),
+            now,
+            now);
     if (updated != 1) {
       return false;
     }
     datasetRepository
-        .findById(datasetId)
+        .lockById(datasetId)
         .ifPresent(
             entity -> {
               if (Objects.equals(entity.getImportAttempt(), attempt)) {
@@ -121,7 +122,7 @@ public class BenchmarkItemPersistenceService {
 
   private BenchmarkDatasetEntity loadDatasetOrThrow(Long datasetId) {
     return datasetRepository
-        .findById(datasetId)
+        .lockById(datasetId)
         .orElseThrow(
             () ->
                 new BusinessException(
@@ -132,8 +133,7 @@ public class BenchmarkItemPersistenceService {
     BenchmarkDatasetStatus status = dataset.getStatus();
     if (status == BenchmarkDatasetStatus.QUEUED || status == BenchmarkDatasetStatus.IMPORTING) {
       throw new BusinessException(
-          ErrorCode.BENCHMARK_IMPORT_IN_PROGRESS,
-          "数据集正在导入中（状态: " + status + "），请稍后再试");
+          ErrorCode.BENCHMARK_IMPORT_IN_PROGRESS, "数据集正在导入中（状态: " + status + "），请稍后再试");
     }
   }
 

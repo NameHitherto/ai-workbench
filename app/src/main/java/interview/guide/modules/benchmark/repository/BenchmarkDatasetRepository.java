@@ -2,11 +2,13 @@ package interview.guide.modules.benchmark.repository;
 
 import interview.guide.modules.benchmark.model.BenchmarkDatasetEntity;
 import interview.guide.modules.benchmark.model.BenchmarkDatasetStatus;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -16,6 +18,10 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface BenchmarkDatasetRepository extends JpaRepository<BenchmarkDatasetEntity, Long> {
 
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select d from BenchmarkDatasetEntity d where d.id = :id")
+  Optional<BenchmarkDatasetEntity> lockById(Long id);
+
   Optional<BenchmarkDatasetEntity> findByBenchmarkCodeAndTaskAndLanguageAndSplit(
       String benchmarkCode, String task, String language, String split);
 
@@ -24,7 +30,8 @@ public interface BenchmarkDatasetRepository extends JpaRepository<BenchmarkDatas
   List<BenchmarkDatasetEntity> findAllByOrderByIdAsc();
 
   @Modifying(flushAutomatically = true, clearAutomatically = true)
-  @Query("""
+  @Query(
+      """
       UPDATE BenchmarkDatasetEntity d
          SET d.status = :importingStatus,
              d.lastError = null,
@@ -41,7 +48,8 @@ public interface BenchmarkDatasetRepository extends JpaRepository<BenchmarkDatas
       @Param("now") LocalDateTime now);
 
   @Modifying(flushAutomatically = true, clearAutomatically = true)
-  @Query("""
+  @Query(
+      """
       UPDATE BenchmarkDatasetEntity d
          SET d.status = :readyStatus,
              d.contentSha256 = :sha256,
@@ -66,7 +74,8 @@ public interface BenchmarkDatasetRepository extends JpaRepository<BenchmarkDatas
       @Param("now") LocalDateTime now);
 
   @Modifying(flushAutomatically = true, clearAutomatically = true)
-  @Query("""
+  @Query(
+      """
       UPDATE BenchmarkDatasetEntity d
          SET d.status = :failedStatus,
              d.lastError = :error,
