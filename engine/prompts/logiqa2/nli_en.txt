@@ -1,0 +1,6 @@
+Premises:
+{context}
+
+Does the conclusion follow from the premises?
+Conclusion: {question}
+{options}
