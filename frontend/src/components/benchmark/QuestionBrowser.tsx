@@ -11,18 +11,8 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import type {
-  BenchmarkDataset,
-  BenchmarkItemPage,
-  BenchmarkTagCount,
-} from '../../types/benchmark';
-import {
-  getTrialOutcomeBadge,
-  sortDatasetsForDisplay,
-  type StatusTone,
-} from './benchmarkHelpers';
-
-export type EvaluatedFilter = 'all' | 'evaluated' | 'unevaluated';
+import type { BenchmarkDataset, BenchmarkItemPage, BenchmarkTagCount } from '../../types/benchmark';
+import { sortDatasetsForDisplay } from './benchmarkHelpers';
 
 interface QuestionBrowserProps {
   datasets: BenchmarkDataset[];
@@ -33,8 +23,6 @@ interface QuestionBrowserProps {
   onSelectTag: (tag: string) => void;
   keyword: string;
   onKeywordChange: (keyword: string) => void;
-  evaluatedFilter: EvaluatedFilter;
-  onEvaluatedFilterChange: (value: EvaluatedFilter) => void;
   pageData: BenchmarkItemPage | null;
   page: number;
   pageSize: number;
@@ -47,20 +35,6 @@ interface QuestionBrowserProps {
   onGoToImportTab: () => void;
 }
 
-const BADGE_CLASSES: Record<StatusTone, string> = {
-  slate: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-  amber: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
-  blue: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
-  emerald: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
-  rose: 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300',
-};
-
-const EVALUATED_OPTIONS: Array<{ value: EvaluatedFilter; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'evaluated', label: '已作答' },
-  { value: 'unevaluated', label: '未作答' },
-];
-
 export default function QuestionBrowser({
   datasets,
   selectedDatasetId,
@@ -70,8 +44,6 @@ export default function QuestionBrowser({
   onSelectTag,
   keyword,
   onKeywordChange,
-  evaluatedFilter,
-  onEvaluatedFilterChange,
   pageData,
   page,
   pageSize,
@@ -109,9 +81,7 @@ export default function QuestionBrowser({
     return (
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 p-8 text-center shadow-sm">
         <Database className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-        <h3 className="text-base font-semibold text-slate-800 dark:text-white">
-          尚未导入任何题库
-        </h3>
+        <h3 className="text-base font-semibold text-slate-800 dark:text-white">尚未导入任何题库</h3>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 mb-4">
           请先在“数据集”标签页导入 LogiQA 2.0 测试集（推荐 MRC en/zh test）。
         </p>
@@ -170,43 +140,24 @@ export default function QuestionBrowser({
           )}
         </form>
 
-        {/* 标签与作答状态筛选 */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex-1 min-w-[160px] relative">
-            <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={selectedTag}
-              onChange={(e) => onSelectTag(e.target.value)}
-              disabled={tags.length === 0}
-              className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-primary-500/30"
-            >
-              <option value="">
-                {tags.length === 0 ? '该数据集无推理类型标签' : '全部推理类型'}
+        {/* 标签筛选 */}
+        <div className="flex-1 min-w-[160px] relative">
+          <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <select
+            value={selectedTag}
+            onChange={(e) => onSelectTag(e.target.value)}
+            disabled={tags.length === 0}
+            className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-primary-500/30"
+          >
+            <option value="">
+              {tags.length === 0 ? '该数据集无推理类型标签' : '全部推理类型'}
+            </option>
+            {tags.map((item) => (
+              <option key={item.tag} value={item.tag}>
+                {item.tag} ({item.count})
               </option>
-              {tags.map((item) => (
-                <option key={item.tag} value={item.tag}>
-                  {item.tag} ({item.count})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5">
-            {EVALUATED_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => onEvaluatedFilterChange(opt.value)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                  evaluatedFilter === opt.value
-                    ? 'bg-white dark:bg-slate-700 text-primary-600 dark:text-primary-300 shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                }`}
-              >
-                {opt.label}
-              </button>
             ))}
-          </div>
+          </select>
         </div>
       </div>
 
@@ -232,9 +183,6 @@ export default function QuestionBrowser({
             data={items}
             itemContent={(_index, item) => {
               const selected = item.id === selectedItemId;
-              const trialBadge = item.latestTrial
-                ? getTrialOutcomeBadge(item.latestTrial)
-                : null;
 
               return (
                 <div className="px-3 py-1.5">
@@ -253,16 +201,9 @@ export default function QuestionBrowser({
                           #{item.seqNo}
                         </span>
                         <span className="text-xs text-slate-400 dark:text-slate-500 font-mono truncate">
-                          ID:{item.sourceId}
+                          来源 ID: {item.sourceId}
                         </span>
                       </div>
-                      {trialBadge && (
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${BADGE_CLASSES[trialBadge.tone]}`}
-                        >
-                          {trialBadge.label}
-                        </span>
-                      )}
                     </div>
 
                     <p className="text-sm text-slate-800 dark:text-slate-100 line-clamp-2 leading-snug">

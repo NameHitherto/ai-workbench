@@ -1,9 +1,4 @@
-export type BenchmarkDatasetStatus =
-  | 'NOT_IMPORTED'
-  | 'QUEUED'
-  | 'IMPORTING'
-  | 'READY'
-  | 'FAILED';
+export type BenchmarkDatasetStatus = 'NOT_IMPORTED' | 'QUEUED' | 'IMPORTING' | 'READY' | 'FAILED';
 
 export interface BenchmarkInfo {
   code: string;
@@ -35,20 +30,6 @@ export interface BenchmarkDataset {
   defaultRecommended: boolean;
 }
 
-export interface BenchmarkTrialSummary {
-  trialId: number;
-  runId: number;
-  status: string;
-  predictedAnswer: string | null;
-  correct: boolean | null;
-  parseStatus: string | null;
-  providerId: string;
-  model: string;
-  latencyMs: number | null;
-  createdAt: string;
-  completedAt: string | null;
-}
-
 export interface BenchmarkItemSummary {
   id: number;
   datasetId: number;
@@ -58,7 +39,6 @@ export interface BenchmarkItemSummary {
   contextPreview: string;
   optionCount: number;
   tags: string[];
-  latestTrial: BenchmarkTrialSummary | null;
 }
 
 export interface BenchmarkItemPage {
@@ -86,7 +66,6 @@ export interface BenchmarkItemDetail {
   tags: string[];
   createdAt: string;
   updatedAt: string;
-  trials: BenchmarkTrialSummary[];
 }
 
 export interface BenchmarkTagCount {
@@ -99,5 +78,4 @@ export interface BenchmarkItemQueryParams {
   size?: number;
   keyword?: string;
   tag?: string;
-  evaluated?: boolean;
 }

@@ -9,8 +9,7 @@ import type {
 } from '../types/benchmark';
 
 export const benchmarkApi = {
-  listBenchmarks: () =>
-    request.get<BenchmarkInfo[]>('/api/benchmark/benchmarks'),
+  listBenchmarks: () => request.get<BenchmarkInfo[]>('/api/benchmark/benchmarks'),
 
   listDatasets: (benchmark?: string) =>
     request.get<BenchmarkDataset[]>('/api/benchmark/datasets', {
@@ -36,7 +35,6 @@ export const benchmarkApi = {
         size: params?.size ?? 20,
         ...(params?.keyword?.trim() ? { keyword: params.keyword.trim() } : {}),
         ...(params?.tag?.trim() ? { tag: params.tag.trim() } : {}),
-        ...(typeof params?.evaluated === 'boolean' ? { evaluated: params.evaluated } : {}),
       },
     }),
 

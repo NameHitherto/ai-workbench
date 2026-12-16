@@ -1,5 +1,6 @@
+import { useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, BrainCircuit, Database, History } from 'lucide-react';
+import { BookOpen, BrainCircuit, Database } from 'lucide-react';
 import { benchmarkApi } from '../api/benchmark';
 import { getErrorMessage } from '../api/request';
 import type {
@@ -10,22 +11,23 @@ import type {
   BenchmarkTagCount,
 } from '../types/benchmark';
 import DatasetImportPanel from '../components/benchmark/DatasetImportPanel';
-import QuestionBrowser, {
-  type EvaluatedFilter,
-} from '../components/benchmark/QuestionBrowser';
+import QuestionBrowser from '../components/benchmark/QuestionBrowser';
 import QuestionDetailCard from '../components/benchmark/QuestionDetailCard';
 import {
   hasActiveDatasetImport,
   pickDefaultReadyDatasetId,
 } from '../components/benchmark/benchmarkHelpers';
 
-type BenchmarkTab = 'datasets' | 'questions' | 'runs';
+type BenchmarkTab = 'datasets' | 'questions';
 
 const LOGIQA2_CODE = 'LOGIQA2';
 const DATASET_POLL_INTERVAL_MS = 2000;
 
 export default function LogiQa2BenchmarkPage() {
-  const [activeTab, setActiveTab] = useState<BenchmarkTab>('datasets');
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get('tab');
+  const activeTab = tabParam === 'questions' ? tabParam : 'datasets';
+  const setActiveTab = (tab: BenchmarkTab) => setParams({ tab });
 
   const [benchmarkInfo, setBenchmarkInfo] = useState<BenchmarkInfo | null>(null);
   const [datasets, setDatasets] = useState<BenchmarkDataset[]>([]);
@@ -36,7 +38,6 @@ export default function LogiQa2BenchmarkPage() {
   const [tags, setTags] = useState<BenchmarkTagCount[]>([]);
   const [selectedTag, setSelectedTag] = useState('');
   const [keyword, setKeyword] = useState('');
-  const [evaluatedFilter, setEvaluatedFilter] = useState<EvaluatedFilter>('all');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
 
@@ -134,16 +135,12 @@ export default function LogiQa2BenchmarkPage() {
     setLoadingItems(true);
     setItemsError('');
 
-    const evaluated =
-      evaluatedFilter === 'all' ? undefined : evaluatedFilter === 'evaluated';
-
     benchmarkApi
       .listItems(selectedDatasetId, {
         page,
         size: pageSize,
         keyword,
         tag: selectedTag,
-        evaluated,
       })
       .then((result) => {
         if (cancelled) return;
@@ -169,7 +166,14 @@ export default function LogiQa2BenchmarkPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeTab, selectedDatasetId, page, pageSize, keyword, selectedTag, evaluatedFilter]);
+  }, [
+    activeTab,
+    selectedDatasetId,
+    page,
+    pageSize,
+    keyword,
+    selectedTag,
+  ]);
 
   // 题目详情查询
   useEffect(() => {
@@ -208,16 +212,12 @@ export default function LogiQa2BenchmarkPage() {
 
   const handleTriggerImport = async (datasetId: number) => {
     const updated = await benchmarkApi.triggerRemoteImport(datasetId);
-    setDatasets((prev) =>
-      prev.map((item) => (item.id === updated.id ? updated : item)),
-    );
+    setDatasets((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
   };
 
   const handleUploadFile = async (datasetId: number, file: File) => {
     const updated = await benchmarkApi.importFromFile(datasetId, file);
-    setDatasets((prev) =>
-      prev.map((item) => (item.id === updated.id ? updated : item)),
-    );
+    setDatasets((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     if (updated.itemCount > 0 && selectedDatasetId == null) {
       setSelectedDatasetId(updated.id);
     }
@@ -227,7 +227,6 @@ export default function LogiQa2BenchmarkPage() {
     setSelectedDatasetId(datasetId);
     setSelectedTag('');
     setKeyword('');
-    setEvaluatedFilter('all');
     setPage(0);
     setSelectedItemId(null);
     setActiveTab('questions');
@@ -250,11 +249,6 @@ export default function LogiQa2BenchmarkPage() {
     setPage(0);
   };
 
-  const handleEvaluatedFilterChange = (next: EvaluatedFilter) => {
-    setEvaluatedFilter(next);
-    setPage(0);
-  };
-
   const handlePageSizeChange = (nextSize: number) => {
     setPageSize(nextSize);
     setPage(0);
@@ -262,8 +256,7 @@ export default function LogiQa2BenchmarkPage() {
 
   const tabs: Array<{ id: BenchmarkTab; label: string; icon: typeof Database }> = [
     { id: 'datasets', label: '数据集', icon: Database },
-    { id: 'questions', label: '题库与评测', icon: BookOpen },
-    { id: 'runs', label: '运行记录', icon: History },
+    { id: 'questions', label: '题库浏览', icon: BookOpen },
   ];
 
   return (
@@ -340,8 +333,6 @@ export default function LogiQa2BenchmarkPage() {
               onSelectTag={handleSelectTag}
               keyword={keyword}
               onKeywordChange={handleKeywordChange}
-              evaluatedFilter={evaluatedFilter}
-              onEvaluatedFilterChange={handleEvaluatedFilterChange}
               pageData={itemPage}
               page={page}
               pageSize={pageSize}
@@ -355,24 +346,8 @@ export default function LogiQa2BenchmarkPage() {
             />
           </div>
           <div className="lg:col-span-7 xl:col-span-8">
-            <QuestionDetailCard
-              detail={itemDetail}
-              loading={loadingDetail}
-              error={detailError}
-            />
+            <QuestionDetailCard detail={itemDetail} loading={loadingDetail} error={detailError} />
           </div>
-        </div>
-      )}
-
-      {activeTab === 'runs' && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 p-12 text-center shadow-sm">
-          <History className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-          <h3 className="text-base font-semibold text-slate-800 dark:text-white">
-            暂无基准运行记录
-          </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5 max-w-md mx-auto">
-            单题流式评测、批量顺序/随机评测与完整上下文轨迹查看将在下一阶段（P2 / P3）接入，敬请期待。
-          </p>
         </div>
       )}
     </div>

@@ -1,7 +1,6 @@
 import type {
   BenchmarkDataset,
   BenchmarkDatasetStatus,
-  BenchmarkTrialSummary,
 } from '../../types/benchmark';
 
 export type StatusTone = 'slate' | 'amber' | 'blue' | 'emerald' | 'rose';
@@ -44,8 +43,7 @@ export function sortDatasetsForDisplay<
       return a.defaultRecommended ? -1 : 1;
     }
     const splitDiff =
-      (SPLIT_ORDER[a.split.toLowerCase()] ?? 99) -
-      (SPLIT_ORDER[b.split.toLowerCase()] ?? 99);
+      (SPLIT_ORDER[a.split.toLowerCase()] ?? 99) - (SPLIT_ORDER[b.split.toLowerCase()] ?? 99);
     if (splitDiff !== 0) {
       return splitDiff;
     }
@@ -64,7 +62,10 @@ export function sortDatasetsForDisplay<
 
 export function pickDefaultReadyDatasetId(
   datasets: ReadonlyArray<
-    Pick<BenchmarkDataset, 'id' | 'status' | 'itemCount' | 'defaultRecommended' | 'split' | 'language' | 'task'>
+    Pick<
+      BenchmarkDataset,
+      'id' | 'status' | 'itemCount' | 'defaultRecommended' | 'split' | 'language' | 'task'
+    >
   >,
 ): number | null {
   const ready = sortDatasetsForDisplay(datasets).filter(
@@ -73,9 +74,7 @@ export function pickDefaultReadyDatasetId(
   if (ready.length > 0) {
     return ready[0].id;
   }
-  const anyWithItems = sortDatasetsForDisplay(datasets).find(
-    (dataset) => dataset.itemCount > 0,
-  );
+  const anyWithItems = sortDatasetsForDisplay(datasets).find((dataset) => dataset.itemCount > 0);
   return anyWithItems ? anyWithItems.id : null;
 }
 
@@ -122,41 +121,4 @@ export function isGoldOption(
     return optionText.trim().toLowerCase() === normalizedGold.toLowerCase();
   }
   return formatOptionLetter(index).toUpperCase() === normalizedGold.toUpperCase();
-}
-
-export function getTrialOutcomeBadge(
-  trial: Pick<BenchmarkTrialSummary, 'status' | 'correct' | 'parseStatus'>,
-): StatusBadgeMeta {
-  if (trial.status === 'PENDING') {
-    return { label: '排队中', tone: 'slate' };
-  }
-  if (trial.status === 'RUNNING') {
-    return { label: '评测中', tone: 'blue' };
-  }
-  if (trial.status === 'CANCELLED') {
-    return { label: '已取消', tone: 'slate' };
-  }
-  if (trial.status === 'FAILED') {
-    return { label: '调用失败', tone: 'rose' };
-  }
-  if (trial.correct === true) {
-    return { label: '答对', tone: 'emerald' };
-  }
-  if (trial.parseStatus === 'UNPARSEABLE') {
-    return { label: '未解析', tone: 'amber' };
-  }
-  if (trial.correct === false) {
-    return { label: '答错', tone: 'rose' };
-  }
-  return { label: trial.status, tone: 'slate' };
-}
-
-export function formatLatencyMs(latencyMs: number | null | undefined): string {
-  if (latencyMs == null || Number.isNaN(latencyMs)) {
-    return '-';
-  }
-  if (latencyMs < 1000) {
-    return `${latencyMs} ms`;
-  }
-  return `${(latencyMs / 1000).toFixed(2)} s`;
 }
