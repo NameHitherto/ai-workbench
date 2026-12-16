@@ -18,6 +18,17 @@
 
 InterviewGuide 是一个集成了简历分析、模拟面试（文字 + 语音）、面试安排、知识库管理、知识库题库面试和多模型配置的智能面试辅助平台。系统利用大语言模型（LLM）、向量数据库、Redis Stream 异步任务和实时语音技术，为求职者、HR 和培训机构提供智能化的简历评估、面试练习、知识库问答和面试日程管理能力。
 
+## 仓库结构
+
+本仓库采用 Monorepo 组织方式，两个项目各自管理依赖、构建和运行，互不引用源码。
+
+| 项目 | 目录 | 职责 |
+| --- | --- | --- |
+| AI 面试平台 | [app/](app/) 和 [frontend/](frontend/) | 提供面试服务，导入和维护 Benchmark 题库 |
+| [Benchmark 实验引擎](engine/README.md) | [engine/](engine/) | 使用 Python 和 uv 独立运行单题实验、评分和复盘 |
+
+两个项目通过 [PostgreSQL 题库契约](engine/README.md#题库契约)共享数据。题库就绪后，运行实验只需连接数据库和本机 Ollama，可以关闭平台前后端。
+
 ## 系统架构
 
 ![系统架构图](https://oss.javaguide.cn/xingqiu/pratical-project/interview-guide/interview-guide-architecture-diagram.png)
@@ -633,6 +644,18 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 新建或编辑配置文件：`if (!(Test-Path $PROFILE)) { New-Item -Path $PROFILE -ItemType File -Force }`，再 `notepad $PROFILE` 将上述内容粘贴保存；新开终端后生效，或执行 `. $PROFILE` 立即加载。若提示脚本无法执行，可执行一次：`Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`。
 
 在 PowerShell 中建议使用 `.\gradlew.bat :app:bootRun`（或仓库根目录的 `.\gradlew.bat`），避免与执行策略、路径解析相关的问题。
+
+## LogiQA 2.0 题库与实验
+
+在「基准 → LogiQA2.0」的「数据集」页下载或上传 JSON Lines 文件，在「题库浏览」查看题目 ID。数据来自 [csitfun/LogiQA2.0](https://github.com/csitfun/LogiQA2.0)，按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 使用。仓库不包含题库原文。
+
+- 默认推荐中英文 MRC test，设置 `LOGIQA2_ENABLE_NLI=true` 可启用 NLI。GitHub 直连受限时可在系统设置中启用下载代理，或配置 `LOGIQA2_SOURCE_BASE_URL` 和 `BENCHMARK_DOWNLOAD_ALLOWED_HOSTS`。
+- 导入按 SHA-256 跳过相同内容，用行号区分重复来源 ID。增量导入不会删除既有题目。旧版英文 dev 或 NLI 如果缺少有效数据，请重新导入以更新摘要。
+- [Python 实验引擎](engine/README.md) 只读访问 PostgreSQL，由 LangGraph 调用本地 Ollama，Inspect AI 评分并提供可视化复盘。导入完成后可以关闭 Java 服务。
+
+实验引擎按命令运行，无需启动 Python 后台服务。在仓库根目录执行 `uv run --directory engine benchmark models` 检查本机 Ollama。首次跑题请先按[引擎说明](engine/README.md)配置只读数据库连接。查看已有记录可直接执行 `uv run --directory engine inspect view --host 127.0.0.1 --port 7575`，打开 [Inspect View](http://127.0.0.1:7575/)。
+
+**升级提示**　启动新后端前停止旧版本。Flyway 迁移 `V20261215` 会永久删除 `benchmark_trace_event`、`benchmark_trial` 和 `benchmark_run`，保留题库、导入队列及其他业务表。如需保留旧实验，请在升级前导出。
 
 ## 贡献
 

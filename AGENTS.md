@@ -1,6 +1,15 @@
-# AI Interview Platform Agent Rules
+# Interview Guide 仓库规则
 
-Spring Boot 4.1.0 + Java 25 + Spring AI 2.0.0 + React 面试平台。
+## 项目边界
+
+本仓库采用 Monorepo 组织方式，包含两个独立构建、管理依赖和运行的项目。
+
+- `app/` 和 `frontend/` 组成 AI 面试平台，负责题库导入、维护和数据库迁移。
+- `engine/` 是独立的 Python Benchmark 实验引擎。修改该目录时遵循 [engine/AGENTS.md](engine/AGENTS.md)。
+
+两个项目不得直接引用对方源码或引入跨项目构建依赖。引擎只读访问 PostgreSQL 题库。变更共享表的字段或语义时，核对[引擎的题库契约](engine/README.md#题库契约)和读取逻辑。
+
+以下技术栈、开发规则和测试命令仅适用于面试平台。
 
 本文件是跨工具 Agent 入口，只放长期有效、代码里不容易直接推断、猜错会影响结果的规则。更细的目录规则放在 `.claude/rules/`，需要时再读取。
 
