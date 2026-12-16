@@ -96,6 +96,23 @@ export default function DatasetImportPanel({
     });
   };
 
+  const [recommended, setRecommended] = useState<Record<number, boolean>>({});
+  const choices = datasets.filter(
+    (d) => d.defaultRecommended && d.status !== 'READY' && !isDatasetImporting(d.status),
+  );
+  const selected = choices.filter((d) => recommended[d.id] !== false);
+  async function importSelected() {
+    setActionError('');
+    setActionSuccess('');
+    selected.forEach((d) => markBusy(d.id, true));
+    const results = await Promise.allSettled(selected.map((d) => onTriggerImport(d.id)));
+    selected.forEach((d) => markBusy(d.id, false));
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length) setActionError(`${failed.length} 个任务提交失败，请重试或上传本地文件`);
+    if (results.length > failed.length)
+      setActionSuccess(`已提交 ${results.length - failed.length} 个导入任务`);
+  }
+
   const executeRemoteImport = async (dataset: BenchmarkDataset) => {
     setActionError('');
     setActionSuccess('');
@@ -143,9 +160,7 @@ export default function DatasetImportPanel({
     markBusy(datasetId, true);
     try {
       await onUploadFile(datasetId, file);
-      setActionSuccess(
-        `已通过本地文件导入「${target?.displayName ?? `#${datasetId}`}」`,
-      );
+      setActionSuccess(`已通过本地文件导入「${target?.displayName ?? `#${datasetId}`}」`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : '本地文件导入失败');
     } finally {
@@ -187,7 +202,9 @@ export default function DatasetImportPanel({
               <div className="h-8 w-px bg-slate-200 dark:bg-slate-700" />
               <div className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{importingCount} 个数据集导入中{polling ? '（自动轮询）' : ''}</span>
+                <span>
+                  {importingCount} 个数据集导入中{polling ? '（自动轮询）' : ''}
+                </span>
               </div>
             </>
           )}
@@ -203,6 +220,30 @@ export default function DatasetImportPanel({
           <span>刷新状态</span>
         </button>
       </div>
+
+      {choices.length > 0 && (
+        <div className="flex flex-wrap gap-4 items-center text-sm text-slate-600 dark:text-slate-300">
+          {choices.map((d) => (
+            <label key={d.id} className="inline-flex gap-2 items-center">
+              <input
+                type="checkbox"
+                checked={recommended[d.id] !== false}
+                disabled={busyDatasetIds.has(d.id)}
+                onChange={(e) => setRecommended({ ...recommended, [d.id]: e.target.checked })}
+              />
+              MRC · {formatLanguageLabel(d.language)} · {d.split}
+            </label>
+          ))}
+          <button
+            className="inline-flex gap-2 items-center font-medium text-primary-600 disabled:opacity-50"
+            disabled={loading || !selected.length || selected.some((d) => busyDatasetIds.has(d.id))}
+            onClick={() => void importSelected()}
+          >
+            <CloudDownload size={16} />
+            导入所选推荐集
+          </button>
+        </div>
+      )}
 
       {/* 出处与许可证声明 */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 text-xs text-slate-600 dark:text-slate-300">
@@ -385,7 +426,8 @@ export default function DatasetImportPanel({
                       <div className="flex items-start gap-1.5">
                         <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                         <span>
-                          训练集（train）包含约 1.26 万题（约 14 MB），下载与入库耗时较长，确认导入吗？
+                          训练集（train）包含约 1.26 万题（约 14
+                          MB），下载与入库耗时较长，确认导入吗？
                         </span>
                       </div>
                       <div className="flex items-center justify-end gap-2">
