@@ -13,9 +13,7 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
-/**
- * LogiQA2.0 单行记录解析器，统一归一化 MRC（英文/中文）与 NLI 三种数据格式。
- */
+/** LogiQA2.0 单行记录解析器，统一归一化 MRC（英文/中文）与 NLI 三种数据格式。 */
 @Component
 public class LogiQa2RecordParser {
 
@@ -80,21 +78,13 @@ public class LogiQa2RecordParser {
     }
     int answerIndex = answerNode.asInt();
     if (answerIndex < 0 || answerIndex >= options.size()) {
-      throw parseFailed(
-          lineNo, "answer 索引越界: " + answerIndex + "（选项数=" + options.size() + "）");
+      throw parseFailed(lineNo, "answer 索引越界: " + answerIndex + "（选项数=" + options.size() + "）");
     }
     String goldAnswer = String.valueOf((char) ('A' + answerIndex));
     List<String> tags = extractTags(raw.get("type"));
 
     return new NormalizedItem(
-        sourceId,
-        lineNo,
-        context,
-        question,
-        List.copyOf(options),
-        goldAnswer,
-        tags,
-        raw);
+        sourceId, lineNo, context, question, List.copyOf(options), goldAnswer, tags, raw);
   }
 
   private NormalizedItem parseNli(int lineNo, JsonNode raw) {
@@ -105,7 +95,9 @@ public class LogiQa2RecordParser {
 
     String majorPremise = extractMajorPremise(raw.get("major_premise"), lineNo);
     String minorPremise = readOptionalText(raw.get("minor_premise"));
-    String context = minorPremise.isEmpty() ? majorPremise : majorPremise + "\n" + minorPremise;
+    // 官方 NLI 中部分样本仅有 minor_premise，保留其中的有效前提。
+    String context = (majorPremise + "\n" + minorPremise).strip();
+    if (context.isEmpty()) throw parseFailed(lineNo, "NLI 前提不能为空");
 
     String conclusion = readRequiredText(raw.get("conclusion"), lineNo, "conclusion");
     String rawLabel = readRequiredText(raw.get("label"), lineNo, "label");
@@ -117,14 +109,7 @@ public class LogiQa2RecordParser {
     List<String> tags = extractTags(raw.get("type"));
 
     return new NormalizedItem(
-        sourceId,
-        lineNo,
-        context,
-        conclusion,
-        NLI_OPTIONS,
-        normalizedLabel,
-        tags,
-        raw);
+        sourceId, lineNo, context, conclusion, NLI_OPTIONS, normalizedLabel, tags, raw);
   }
 
   private String extractMrcSourceId(String language, JsonNode raw) {
@@ -162,6 +147,7 @@ public class LogiQa2RecordParser {
       return text;
     }
     if (node.isArray()) {
+      if (node.isEmpty()) return "";
       List<String> parts = new ArrayList<>();
       for (JsonNode part : node) {
         if (part != null && part.isString()) {

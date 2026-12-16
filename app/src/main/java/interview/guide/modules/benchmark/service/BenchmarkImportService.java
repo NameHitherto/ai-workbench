@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
@@ -39,8 +40,8 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 基准数据集导入编排服务。
  *
- * <p>严格遵守事务边界：远程 HTTP 下载与 JSONL 流式解析均在数据库事务外执行，
- * 仅在状态流转与每批 500 条题目 upsert 时委托 {@link BenchmarkItemPersistenceService} 开启短事务。
+ * <p>严格遵守事务边界：远程 HTTP 下载与 JSONL 流式解析均在数据库事务外执行， 仅在状态流转与每批 500 条题目 upsert 时委托 {@link
+ * BenchmarkItemPersistenceService} 开启短事务。
  */
 @Slf4j
 @Service
@@ -56,45 +57,41 @@ public class BenchmarkImportService {
   private final NetworkProxyResolver networkProxyResolver;
   private final ObjectMapper objectMapper;
 
-  /**
-   * 触发异步远程下载导入（先短事务置为 QUEUED 并自增 attempt，事务外投递 Redis Stream）。
-   */
+  /** 触发异步远程下载导入（先短事务置为 QUEUED 并自增 attempt，事务外投递 Redis Stream）。 */
   public BenchmarkDatasetEntity requestRemoteImport(Long datasetId) {
     BenchmarkDatasetEntity queued = persistenceService.prepareQueuedImport(datasetId);
     boolean sent = importStreamProducer.sendImportTask(queued.getId(), queued.getImportAttempt());
     if (!sent) {
-      throw new BusinessException(
-          ErrorCode.BENCHMARK_IMPORT_FAILED, "数据集导入任务入队失败，请检查 Redis 连接后重试");
+      throw new BusinessException(ErrorCode.BENCHMARK_IMPORT_FAILED, "数据集导入任务入队失败，请检查 Redis 连接后重试");
     }
     return queued;
   }
 
-  /**
-   * 消费者实际执行远程下载与分批入库（事务外执行）。
-   */
+  /** 消费者实际执行远程下载与分批入库（事务外执行）。 */
   public void executeRemoteImport(Long datasetId, int attempt) {
     BenchmarkDatasetEntity dataset = datasetRepository.findById(datasetId).orElse(null);
     if (dataset == null || !Objects.equals(dataset.getImportAttempt(), attempt)) {
-      log.info(
-          "[BenchmarkImport] 跳过已删除或过期的导入任务: datasetId={}, attempt={}",
-          datasetId,
-          attempt);
+      log.info("[BenchmarkImport] 跳过已删除或过期的导入任务: datasetId={}, attempt={}", datasetId, attempt);
       return;
     }
 
     BenchmarkAdapter adapter = adapterRegistry.getRequired(dataset.getBenchmarkCode());
-    DatasetDescriptor descriptor = adapterRegistry.getRequiredDataset(
-        dataset.getBenchmarkCode(), dataset.getTask(), dataset.getLanguage(), dataset.getSplit());
+    DatasetDescriptor descriptor =
+        adapterRegistry.getRequiredDataset(
+            dataset.getBenchmarkCode(),
+            dataset.getTask(),
+            dataset.getLanguage(),
+            dataset.getSplit());
     String sourceUrl = adapter.resolveSourceUrl(descriptor);
 
-    ProxyConfig proxy =
-        networkProxyResolver.resolveForScope(NetworkProxyScope.BENCHMARK_DOWNLOAD);
-    DownloadPolicy policy = new DownloadPolicy(
-        properties.getDownload().getAllowedHosts(),
-        properties.getDownload().getConnectTimeout(),
-        properties.getDownload().getReadTimeout(),
-        properties.getDownload().getMaxBytes().toBytes(),
-        proxy);
+    ProxyConfig proxy = networkProxyResolver.resolveForScope(NetworkProxyScope.BENCHMARK_DOWNLOAD);
+    DownloadPolicy policy =
+        new DownloadPolicy(
+            properties.getDownload().getAllowedHosts(),
+            properties.getDownload().getConnectTimeout(),
+            properties.getDownload().getReadTimeout(),
+            properties.getDownload().getMaxBytes().toBytes(),
+            proxy);
 
     log.info(
         "[BenchmarkImport] 开始下载远程数据集: datasetId={}, attempt={}, url={}, proxy={}",
@@ -107,9 +104,7 @@ public class BenchmarkImportService {
     }
   }
 
-  /**
-   * 本地上传 JSONL 文件兜底导入（离线或内网环境使用，事务外解析，分批短事务入库）。
-   */
+  /** 本地上传 JSONL 文件兜底导入（离线或内网环境使用，事务外解析，分批短事务入库）。 */
   public BenchmarkDatasetEntity importFromUploadedStream(
       Long datasetId, InputStream inputStream, String filename) {
     BenchmarkDatasetEntity importing = persistenceService.prepareDirectImport(datasetId);
@@ -118,11 +113,12 @@ public class BenchmarkImportService {
 
     try {
       BenchmarkAdapter adapter = adapterRegistry.getRequired(importing.getBenchmarkCode());
-      DatasetDescriptor descriptor = adapterRegistry.getRequiredDataset(
-          importing.getBenchmarkCode(),
-          importing.getTask(),
-          importing.getLanguage(),
-          importing.getSplit());
+      DatasetDescriptor descriptor =
+          adapterRegistry.getRequiredDataset(
+              importing.getBenchmarkCode(),
+              importing.getTask(),
+              importing.getLanguage(),
+              importing.getSplit());
 
       long maxBytes = properties.getDownload().getMaxBytes().toBytes();
       try (DownloadedFile staged =
@@ -142,8 +138,7 @@ public class BenchmarkImportService {
     } catch (Exception e) {
       log.error("[BenchmarkImport] 本地上传导入失败: datasetId={}", datasetId, e);
       persistenceService.markFailed(datasetId, attempt, "本地文件导入失败: " + e.getMessage());
-      throw new BusinessException(
-          ErrorCode.BENCHMARK_IMPORT_FAILED, "本地文件导入失败: " + e.getMessage());
+      throw new BusinessException(ErrorCode.BENCHMARK_IMPORT_FAILED, "本地文件导入失败: " + e.getMessage());
     }
   }
 
@@ -183,6 +178,7 @@ public class BenchmarkImportService {
     int maxWarnings = Math.max(1, properties.getMaxRecordedWarnings());
     List<BatchUpsertRow> batch = new ArrayList<>(batchSize);
     List<String> warnings = new ArrayList<>();
+    var sourceIds = new HashSet<String>();
     int nonEmptyLines = 0;
     int parsedCount = 0;
     int skippedCount = 0;
@@ -225,7 +221,17 @@ public class BenchmarkImportService {
           continue;
         }
 
-        batch.add(toBatchRow(normalized));
+        // 官方英文 dev 中同一 id 可能对应多道不同题目。跨批次按出现顺序消歧，原 id 保留在 raw_payload。
+        String sourceId = normalized.sourceId();
+        if (!sourceIds.add(sourceId)) {
+          String suffix = "#line-" + lineNo;
+          sourceId =
+              sourceId.substring(0, Math.min(sourceId.length(), 128 - suffix.length())) + suffix;
+          if (!sourceIds.add(sourceId)) {
+            throw new BusinessException(ErrorCode.BENCHMARK_IMPORT_FAILED, "重复来源编号: " + sourceId);
+          }
+        }
+        batch.add(toBatchRow(normalized, sourceId));
         parsedCount++;
 
         if (batch.size() >= batchSize) {
@@ -276,7 +282,8 @@ public class BenchmarkImportService {
             skippedCount,
             warnings);
     log.info(
-        "[BenchmarkImport] 数据集入库完成: datasetId={}, attempt={}, parsed={}, skipped={}, affected={}, total={}, markedReady={}",
+        "[BenchmarkImport] 数据集入库完成: datasetId={}, attempt={}, parsed={}, skipped={}, affected={},"
+            + " total={}, markedReady={}",
         datasetId,
         attempt,
         parsedCount,
@@ -318,13 +325,13 @@ public class BenchmarkImportService {
     }
   }
 
-  private BatchUpsertRow toBatchRow(NormalizedItem item) {
+  private BatchUpsertRow toBatchRow(NormalizedItem item, String sourceId) {
     String optionsJson = writeJson(item.options());
     String tagsJson = writeJson(item.tags());
     String rawPayloadJson = writeJson(item.rawPayload());
     String contentHash = computeContentHash(item, optionsJson, tagsJson);
     return new BatchUpsertRow(
-        item.sourceId(),
+        sourceId,
         item.seqNo(),
         item.context(),
         item.question(),

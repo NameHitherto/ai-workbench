@@ -32,10 +32,12 @@ import interview.guide.modules.benchmark.logiqa2.LogiQa2RecordParser;
 import interview.guide.modules.benchmark.model.BenchmarkDatasetEntity;
 import interview.guide.modules.benchmark.model.BenchmarkDatasetStatus;
 import interview.guide.modules.benchmark.repository.BenchmarkDatasetRepository;
+import interview.guide.modules.benchmark.repository.BenchmarkItemBatchRepository.BatchUpsertRow;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -71,15 +73,16 @@ class BenchmarkImportServiceTest {
     downloader = mock(RemoteDatasetDownloader.class);
     proxyResolver = mock(NetworkProxyResolver.class);
     when(proxyResolver.resolveForScope(NetworkProxyScope.BENCHMARK_DOWNLOAD)).thenReturn(null);
-    importService = new BenchmarkImportService(
-        properties,
-        adapterRegistry,
-        datasetRepository,
-        persistenceService,
-        producer,
-        downloader,
-        proxyResolver,
-        new ObjectMapper());
+    importService =
+        new BenchmarkImportService(
+            properties,
+            adapterRegistry,
+            datasetRepository,
+            persistenceService,
+            producer,
+            downloader,
+            proxyResolver,
+            new ObjectMapper());
   }
 
   private BenchmarkDatasetEntity sampleDataset(
@@ -141,18 +144,53 @@ class BenchmarkImportServiceTest {
   class ExecuteRemoteImportTests {
 
     @Test
+    @DisplayName("同一文件跨批次出现重复来源 ID 时保留不同题目和原始 ID")
+    void preservesDuplicateSourceIds() throws IOException {
+      var dataset = sampleDataset(1L, BenchmarkDatasetStatus.IMPORTING, 1, null);
+      when(datasetRepository.findById(1L)).thenReturn(Optional.of(dataset));
+      String text =
+          """
+          {"id":42,"answer":0,"text":"t","question":"q1","options":["a","b","c","d"]}
+          {"id":7,"answer":1,"text":"t","question":"q2","options":["a","b","c","d"]}
+          {"id":42,"answer":1,"text":"t","question":"q3","options":["a","b","c","d"]}
+          """;
+      when(downloader.download(anyString(), any()))
+          .thenReturn(
+              new DownloadedFile(
+                  writeTempJsonl(text), "hash", text.length(), "https://example.test/dev"));
+      when(persistenceService.countItems(1L)).thenReturn(3L);
+      List<BatchUpsertRow> rows = new ArrayList<>();
+      when(persistenceService.upsertBatch(eq(1L), anyList()))
+          .thenAnswer(
+              call -> {
+                List<BatchUpsertRow> batch = call.getArgument(1);
+                rows.addAll(batch);
+                return batch.size();
+              });
+      importService.executeRemoteImport(1L, 1);
+      assertThat(rows).extracting(BatchUpsertRow::sourceId).containsExactly("42", "7", "42#line-3");
+      assertThat(rows.getLast().rawPayloadJson()).contains("\"id\":42");
+    }
+
+    @Test
     @DisplayName("按 importBatchSize 分批短事务 upsert 并最终标记 READY")
     void downloadsAndUpsertsInBatches() throws IOException {
       BenchmarkDatasetEntity dataset = sampleDataset(1L, BenchmarkDatasetStatus.IMPORTING, 2, null);
       when(datasetRepository.findById(1L)).thenReturn(Optional.of(dataset));
 
-      String jsonl = """
+      String jsonl =
+          """
           {"id":1,"answer":0,"text":"t1","question":"q1","options":["a","b","c","d"]}
           {"id":2,"answer":1,"text":"t2","question":"q2","options":["a","b","c","d"]}
           {"id":3,"answer":2,"text":"t3","question":"q3","options":["a","b","c","d"]}
           """;
       Path tempFile = writeTempJsonl(jsonl);
-      DownloadedFile downloaded = new DownloadedFile(tempFile, "sha-new", jsonl.length(), "https://raw.githubusercontent.com/csitfun/LogiQA2.0/main/logiqa/DATA/LOGIQA/test.txt");
+      DownloadedFile downloaded =
+          new DownloadedFile(
+              tempFile,
+              "sha-new",
+              jsonl.length(),
+              "https://raw.githubusercontent.com/csitfun/LogiQA2.0/main/logiqa/DATA/LOGIQA/test.txt");
       when(downloader.download(anyString(), any())).thenReturn(downloaded);
       when(persistenceService.upsertBatch(eq(1L), anyList())).thenReturn(2, 1);
       when(persistenceService.countItems(1L)).thenReturn(3L);
@@ -177,7 +215,8 @@ class BenchmarkImportServiceTest {
       when(datasetRepository.findById(1L)).thenReturn(Optional.of(dataset));
 
       Path tempFile = writeTempJsonl("not-even-parsed");
-      DownloadedFile downloaded = new DownloadedFile(tempFile, "same-sha", 15, "https://example.test/test.txt");
+      DownloadedFile downloaded =
+          new DownloadedFile(tempFile, "same-sha", 15, "https://example.test/test.txt");
       when(downloader.download(anyString(), any())).thenReturn(downloaded);
       when(persistenceService.countItems(1L)).thenReturn(1572L);
 
@@ -195,7 +234,8 @@ class BenchmarkImportServiceTest {
       when(datasetRepository.findById(1L)).thenReturn(Optional.of(dataset));
 
       Path tempFile = writeTempJsonl("{invalid-json}\n");
-      DownloadedFile downloaded = new DownloadedFile(tempFile, "sha-bad", 15, "https://example.test/test.txt");
+      DownloadedFile downloaded =
+          new DownloadedFile(tempFile, "sha-bad", 15, "https://example.test/test.txt");
       when(downloader.download(anyString(), any())).thenReturn(downloaded);
 
       assertThatThrownBy(() -> importService.executeRemoteImport(1L, 1))
@@ -213,20 +253,22 @@ class BenchmarkImportServiceTest {
     @Test
     @DisplayName("少量源数据异常行（如空选项）行级跳过并记录审计警告，保留原始行号入库其余题目")
     void skipsIsolatedDirtyRowsAndRecordsAuditWarnings() throws IOException {
-      BenchmarkDatasetEntity dataset = BenchmarkDatasetEntity.builder()
-          .id(2L)
-          .benchmarkCode("LOGIQA2")
-          .task("MRC")
-          .language("zh")
-          .split("dev")
-          .displayName("LogiQA 2.0 MRC (中文 · dev)")
-          .status(BenchmarkDatasetStatus.IMPORTING)
-          .importAttempt(1)
-          .build();
+      BenchmarkDatasetEntity dataset =
+          BenchmarkDatasetEntity.builder()
+              .id(2L)
+              .benchmarkCode("LOGIQA2")
+              .task("MRC")
+              .language("zh")
+              .split("dev")
+              .displayName("LogiQA 2.0 MRC (中文 · dev)")
+              .status(BenchmarkDatasetStatus.IMPORTING)
+              .importAttempt(1)
+              .build();
       when(datasetRepository.findById(2L)).thenReturn(Optional.of(dataset));
 
       // 5 行中 1 行空选项（20% <= 20% 上限），应跳过第 2 行（example_id=11214）并正常入库其余 4 条
-      String jsonl = """
+      String jsonl =
+          """
           {"example_id":1,"answer":0,"text":"材料1","question":"问题1","options":["甲","乙","丙","丁"]}
           {"example_id":11214,"answer":1,"text":"残缺材料","question":"以下哪一项最合乎逻辑？","options":["选项A","","","记录"]}
           {"example_id":3,"answer":2,"text":"材料3","question":"问题3","options":["甲","乙","丙","丁"]}
@@ -234,8 +276,8 @@ class BenchmarkImportServiceTest {
           {"example_id":5,"answer":0,"text":"材料5","question":"问题5","options":["甲","乙","丙","丁"]}
           """;
       Path tempFile = writeTempJsonl(jsonl);
-      DownloadedFile downloaded = new DownloadedFile(
-          tempFile, "sha-zh", jsonl.length(), "https://example.test/dev_zh.txt");
+      DownloadedFile downloaded =
+          new DownloadedFile(tempFile, "sha-zh", jsonl.length(), "https://example.test/dev_zh.txt");
       when(downloader.download(anyString(), any())).thenReturn(downloaded);
       when(persistenceService.upsertBatch(eq(2L), anyList())).thenReturn(2);
       when(persistenceService.countItems(2L)).thenReturn(4L);
@@ -248,7 +290,8 @@ class BenchmarkImportServiceTest {
       @SuppressWarnings("unchecked")
       ArgumentCaptor<List<String>> warningsCaptor = ArgumentCaptor.forClass(List.class);
       verify(persistenceService)
-          .markReady(eq(2L), eq(1), eq("sha-zh"), anyString(), eq(4), eq(1), warningsCaptor.capture());
+          .markReady(
+              eq(2L), eq(1), eq("sha-zh"), anyString(), eq(4), eq(1), warningsCaptor.capture());
       assertThat(warningsCaptor.getValue()).hasSize(1);
       assertThat(warningsCaptor.getValue().getFirst())
           .contains("ID=11214")
@@ -263,14 +306,16 @@ class BenchmarkImportServiceTest {
       when(datasetRepository.findById(1L)).thenReturn(Optional.of(dataset));
 
       // 3 行里 2 行损坏（66.7% > 20%）
-      String jsonl = """
+      String jsonl =
+          """
           {"id":1,"answer":0,"text":"t1","question":"q1","options":["a","b","c","d"]}
           {"id":2,"answer":1,"text":"t2","question":"q2","options":["a","","","d"]}
           {not-valid-json}
           """;
       Path tempFile = writeTempJsonl(jsonl);
-      DownloadedFile downloaded = new DownloadedFile(
-          tempFile, "sha-corrupt", jsonl.length(), "https://example.test/corrupt.txt");
+      DownloadedFile downloaded =
+          new DownloadedFile(
+              tempFile, "sha-corrupt", jsonl.length(), "https://example.test/corrupt.txt");
       when(downloader.download(anyString(), any())).thenReturn(downloaded);
 
       assertThatThrownBy(() -> importService.executeRemoteImport(1L, 1))
@@ -317,8 +362,9 @@ class BenchmarkImportServiceTest {
     @Test
     @DisplayName("实体已删除或 attempt 过期时消费者直接跳过（ACK 丢弃）")
     void skipsDeletedOrStaleDataset() {
-      TestBenchmarkImportConsumer consumer = new TestBenchmarkImportConsumer(
-          mock(RedisService.class), datasetRepository, persistenceService, importService);
+      TestBenchmarkImportConsumer consumer =
+          new TestBenchmarkImportConsumer(
+              mock(RedisService.class), datasetRepository, persistenceService, importService);
 
       when(datasetRepository.findById(99L)).thenReturn(Optional.empty());
       assertThat(consumer.checkShouldSkip(99L, 1)).isTrue();
@@ -342,9 +388,11 @@ class BenchmarkImportServiceTest {
     }
 
     boolean checkShouldSkip(Long datasetId, int attempt) {
-      var payload = parsePayload(
-          StreamMessageId.NEWEST,
-          Map.of("datasetId", datasetId.toString(), "importAttempt", Integer.toString(attempt)));
+      var payload =
+          parsePayload(
+              StreamMessageId.NEWEST,
+              Map.of(
+                  "datasetId", datasetId.toString(), "importAttempt", Integer.toString(attempt)));
       return shouldSkip(payload);
     }
   }

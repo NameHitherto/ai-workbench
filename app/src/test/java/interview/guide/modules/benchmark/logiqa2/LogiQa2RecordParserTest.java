@@ -22,35 +22,38 @@ class LogiQa2RecordParserTest {
   private final ObjectMapper objectMapper = new ObjectMapper();
   private final LogiQa2RecordParser parser = new LogiQa2RecordParser();
 
-  private static final DatasetDescriptor MRC_EN = new DatasetDescriptor(
-      "LOGIQA2",
-      "MRC",
-      "en",
-      "test",
-      "LogiQA 2.0 MRC (English · test)",
-      "logiqa/DATA/LOGIQA/test.txt",
-      "CC BY-NC-SA 4.0",
-      true);
+  private static final DatasetDescriptor MRC_EN =
+      new DatasetDescriptor(
+          "LOGIQA2",
+          "MRC",
+          "en",
+          "test",
+          "LogiQA 2.0 MRC (English · test)",
+          "logiqa/DATA/LOGIQA/test.txt",
+          "CC BY-NC-SA 4.0",
+          true);
 
-  private static final DatasetDescriptor MRC_ZH = new DatasetDescriptor(
-      "LOGIQA2",
-      "MRC",
-      "zh",
-      "test",
-      "LogiQA 2.0 MRC (中文 · test)",
-      "logiqa/DATA/LOGIQA/test_zh.txt",
-      "CC BY-NC-SA 4.0",
-      true);
+  private static final DatasetDescriptor MRC_ZH =
+      new DatasetDescriptor(
+          "LOGIQA2",
+          "MRC",
+          "zh",
+          "test",
+          "LogiQA 2.0 MRC (中文 · test)",
+          "logiqa/DATA/LOGIQA/test_zh.txt",
+          "CC BY-NC-SA 4.0",
+          true);
 
-  private static final DatasetDescriptor NLI_EN = new DatasetDescriptor(
-      "LOGIQA2",
-      "NLI",
-      "en",
-      "test",
-      "LogiQA 2.0 NLI (English · test)",
-      "logiqa2nli/DATA/QA2NLI/test.txt",
-      "CC BY-NC-SA 4.0",
-      false);
+  private static final DatasetDescriptor NLI_EN =
+      new DatasetDescriptor(
+          "LOGIQA2",
+          "NLI",
+          "en",
+          "test",
+          "LogiQA 2.0 NLI (English · test)",
+          "logiqa2nli/DATA/QA2NLI/test.txt",
+          "CC BY-NC-SA 4.0",
+          false);
 
   @Nested
   @DisplayName("MRC 英文格式解析")
@@ -59,7 +62,8 @@ class LogiQa2RecordParserTest {
     @Test
     @DisplayName("正常解析 id/text/question/options/answer 并按字典序提取 true 的推理标签")
     void parsesValidEnglishRecord() {
-      String json = """
+      String json =
+          """
           {
             "id": 2920,
             "answer": 3,
@@ -90,15 +94,21 @@ class LogiQa2RecordParserTest {
     @Test
     @DisplayName("answer 越界或非整数时抛出 BENCHMARK_IMPORT_FAILED")
     void rejectsOutOfRangeAnswer() {
-      JsonNode outOfRange = objectMapper.readTree("""
-          {"id": 1, "answer": 4, "text": "t", "question": "q", "options": ["a","b","c","d"]}
-          """);
-      JsonNode negative = objectMapper.readTree("""
-          {"id": 1, "answer": -1, "text": "t", "question": "q", "options": ["a","b","c","d"]}
-          """);
-      JsonNode nonInteger = objectMapper.readTree("""
-          {"id": 1, "answer": "A", "text": "t", "question": "q", "options": ["a","b","c","d"]}
-          """);
+      JsonNode outOfRange =
+          objectMapper.readTree(
+              """
+              {"id": 1, "answer": 4, "text": "t", "question": "q", "options": ["a","b","c","d"]}
+              """);
+      JsonNode negative =
+          objectMapper.readTree(
+              """
+              {"id": 1, "answer": -1, "text": "t", "question": "q", "options": ["a","b","c","d"]}
+              """);
+      JsonNode nonInteger =
+          objectMapper.readTree(
+              """
+              {"id": 1, "answer": "A", "text": "t", "question": "q", "options": ["a","b","c","d"]}
+              """);
 
       assertImportFailed(() -> parser.parse(MRC_EN, 2, outOfRange), "越界");
       assertImportFailed(() -> parser.parse(MRC_EN, 3, negative), "越界");
@@ -108,15 +118,21 @@ class LogiQa2RecordParserTest {
     @Test
     @DisplayName("缺少 id 或 question 或 options 时抛出 BENCHMARK_IMPORT_FAILED")
     void rejectsMissingRequiredFields() {
-      JsonNode missingId = objectMapper.readTree("""
-          {"answer": 0, "text": "t", "question": "q", "options": ["a","b","c","d"]}
-          """);
-      JsonNode missingQuestion = objectMapper.readTree("""
-          {"id": 1, "answer": 0, "text": "t", "options": ["a","b","c","d"]}
-          """);
-      JsonNode emptyOption = objectMapper.readTree("""
-          {"id": 1, "answer": 0, "text": "t", "question": "q", "options": ["a"," ","c","d"]}
-          """);
+      JsonNode missingId =
+          objectMapper.readTree(
+              """
+              {"answer": 0, "text": "t", "question": "q", "options": ["a","b","c","d"]}
+              """);
+      JsonNode missingQuestion =
+          objectMapper.readTree(
+              """
+              {"id": 1, "answer": 0, "text": "t", "options": ["a","b","c","d"]}
+              """);
+      JsonNode emptyOption =
+          objectMapper.readTree(
+              """
+              {"id": 1, "answer": 0, "text": "t", "question": "q", "options": ["a"," ","c","d"]}
+              """);
 
       assertImportFailed(() -> parser.parse(MRC_EN, 1, missingId), "ID");
       assertImportFailed(() -> parser.parse(MRC_EN, 2, missingQuestion), "question");
@@ -131,10 +147,11 @@ class LogiQa2RecordParserTest {
     @Test
     @DisplayName("使用 example_id 作为主键，无 type 字段时标签为空列表")
     void parsesChineseRecordWithExampleId() {
-      String rawLine = "\uFEFF{\"example_id\": \"zh-101\", \"answer\": 0, "
-          + "\"text\": \"某高校今年继续实施海外资助计划。\", "
-          + "\"question\": \"以下哪项最能支持上述结论？\", "
-          + "\"options\": [\"选项一\", \"选项二\", \"选项三\", \"选项四\"]}";
+      String rawLine =
+          "\uFEFF{\"example_id\": \"zh-101\", \"answer\": 0, "
+              + "\"text\": \"某高校今年继续实施海外资助计划。\", "
+              + "\"question\": \"以下哪项最能支持上述结论？\", "
+              + "\"options\": [\"选项一\", \"选项二\", \"选项三\", \"选项四\"]}";
       String cleaned = LogiQa2RecordParser.sanitizeJsonLine(rawLine);
       JsonNode node = objectMapper.readTree(cleaned);
 
@@ -160,16 +177,35 @@ class LogiQa2RecordParserTest {
   class NliTests {
 
     @Test
+    @DisplayName("NLI 允许仅有小前提，缺少所有前提时拒绝导入")
+    void acceptsMinorPremiseOnly() {
+      var node =
+          objectMapper.readTree(
+              """
+              {"major_premise":[],"minor_premise":"P","conclusion":"Q","label":"not entailed"}
+              """);
+      assertThat(parser.parse(NLI_EN, 1, node).context()).isEqualTo("P");
+      var empty =
+          objectMapper.readTree(
+              """
+              {"major_premise":[],"conclusion":"Q","label":"not entailed"}
+              """);
+      assertImportFailed(() -> parser.parse(NLI_EN, 2, empty), "前提");
+    }
+
+    @Test
     @DisplayName("拼接 major_premise 数组与 minor_premise，缺 id 时回退为 line-N")
     void parsesNliRecord() {
-      JsonNode node = objectMapper.readTree("""
-          {
-            "label": "Entailed",
-            "major_premise": ["Premise 1.", "Premise 2."],
-            "minor_premise": "Minor premise.",
-            "conclusion": "Therefore conclusion."
-          }
-          """);
+      JsonNode node =
+          objectMapper.readTree(
+              """
+              {
+                "label": "Entailed",
+                "major_premise": ["Premise 1.", "Premise 2."],
+                "minor_premise": "Minor premise.",
+                "conclusion": "Therefore conclusion."
+              }
+              """);
 
       NormalizedItem item = parser.parse(NLI_EN, 7, node);
 
@@ -183,13 +219,15 @@ class LogiQa2RecordParserTest {
     @Test
     @DisplayName("NLI label 非法时抛出 BENCHMARK_IMPORT_FAILED")
     void rejectsInvalidNliLabel() {
-      JsonNode node = objectMapper.readTree("""
-          {
-            "label": "contradiction",
-            "major_premise": "Premise 1.",
-            "conclusion": "Conclusion."
-          }
-          """);
+      JsonNode node =
+          objectMapper.readTree(
+              """
+              {
+                "label": "contradiction",
+                "major_premise": "Premise 1.",
+                "conclusion": "Conclusion."
+              }
+              """);
 
       assertImportFailed(() -> parser.parse(NLI_EN, 8, node), "label");
     }

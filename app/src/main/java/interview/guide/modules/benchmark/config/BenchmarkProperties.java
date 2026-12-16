@@ -23,9 +23,7 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "app.benchmark")
 public class BenchmarkProperties {
 
-  @Valid
-  @NotNull
-  private DownloadProperties download = new DownloadProperties();
+  @Valid @NotNull private DownloadProperties download = new DownloadProperties();
 
   @Min(1)
   private int importBatchSize = 500;
@@ -39,9 +37,7 @@ public class BenchmarkProperties {
   @Min(1)
   private int maxRecordedWarnings = 20;
 
-  @Valid
-  @NotNull
-  private LogiQa2Properties logiqa2 = new LogiQa2Properties();
+  @Valid @NotNull private LogiQa2Properties logiqa2 = new LogiQa2Properties();
 
   @Data
   public static class DownloadProperties {
@@ -49,14 +45,11 @@ public class BenchmarkProperties {
     @NotEmpty
     private List<String> allowedHosts = new ArrayList<>(List.of("raw.githubusercontent.com"));
 
-    @NotNull
-    private Duration connectTimeout = Duration.ofSeconds(10);
+    @NotNull private Duration connectTimeout = Duration.ofSeconds(10);
 
-    @NotNull
-    private Duration readTimeout = Duration.ofSeconds(30);
+    @NotNull private Duration readTimeout = Duration.ofSeconds(30);
 
-    @NotNull
-    private DataSize maxBytes = DataSize.ofMegabytes(64);
+    @NotNull private DataSize maxBytes = DataSize.ofMegabytes(64);
   }
 
   @Data
@@ -65,7 +58,7 @@ public class BenchmarkProperties {
     @NotBlank
     private String sourceBaseUrl = "https://raw.githubusercontent.com/csitfun/LogiQA2.0/main";
 
-    /** 本轮默认仅开放 MRC（en + zh），NLI 待后续阶段开启。 */
+    /** NLI 可独立开关。 */
     private boolean enableNli = false;
   }
 }
