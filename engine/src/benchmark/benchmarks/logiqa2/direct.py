@@ -37,6 +37,7 @@ async def run_direct(
     dry_run: bool = False,
     emit: Callable[[dict], None] | None = None,
     templates: dict[str, str] | None = None,
+    expected_digest: str | None = None,
 ) -> tuple[LogiQA2State, Path]:
     """Run a fresh graph. No Inspect dependencies, prior messages or grading data."""
     recorder.write("config.json", config.model_dump())
@@ -46,7 +47,7 @@ async def run_direct(
     graph = build_graph(dry_run=dry_run)
     async for part in graph.astream(
         state,
-        context=Run(client, recorder),
+        context=Run(client, recorder, expected_digest=expected_digest),
         stream_mode=["updates", "custom"],
         version="v2",
     ):

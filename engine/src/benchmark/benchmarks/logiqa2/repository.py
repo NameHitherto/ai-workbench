@@ -1,7 +1,34 @@
 import psycopg
 from psycopg.rows import dict_row
 
-from .items import Example, Question
+from .items import Example, Item, Question
+
+
+def load_items(dsn: str, item_ids: list[int]) -> list[Item]:
+    """Read the whole API group in one snapshot without accessing answer columns."""
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+        conn.read_only = True
+        rows = conn.execute(
+            """
+            SELECT i.id, d.task, d.language, i.context, i.question, i.options,
+                   i.dataset_id, d.split, i.source_id, i.content_hash, d.content_sha256
+            FROM public.benchmark_item i
+            JOIN public.benchmark_dataset d ON d.id = i.dataset_id
+            WHERE i.id = ANY(%s) AND d.benchmark_code = 'LOGIQA2'
+              AND d.status = 'READY' AND d.content_sha256 IS NOT NULL
+            """,
+            (item_ids,),
+        ).fetchall()
+    items = {}
+    for row in rows:
+        question = Question(**{key: row.pop(key) for key in Question.model_fields})
+        if not question.question.strip() or not all(v.strip() for v in question.options):
+            raise ValueError(f"题目 {question.id} 缺少题干或选项")
+        items[question.id] = Item(question=question, **row)
+    missing = [i for i in item_ids if i not in items]
+    if missing:
+        raise ValueError(f"题目不存在或数据集尚未就绪，ID {missing}")
+    return [items[i] for i in item_ids]
 
 
 def load_example(dsn: str, item_id: int) -> Example:

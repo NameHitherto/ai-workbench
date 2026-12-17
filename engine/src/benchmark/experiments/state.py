@@ -1,0 +1,68 @@
+from datetime import UTC, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+type RunStatus = Literal["READY", "RUNNING", "COMPLETED", "STOPPED", "INTERRUPTED"]
+type TaskStatus = Literal["PENDING", "RUNNING", "SUCCEEDED", "FAILED", "SKIPPED"]
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    def data(self) -> dict:
+        return self.model_dump(mode="json", by_alias=True)
+
+
+class ItemSnapshot(Record):
+    item_id: int
+
+
+class TaskRecord(Record):
+    item_id: int
+    status: TaskStatus = "PENDING"
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+
+    def complete(self, error: str | None):
+        self.status = "FAILED" if error else "SUCCEEDED"
+        self.finished_at = now()
+        self.error = error
+
+
+class Manifest(Record):
+    benchmark: str
+    run_id: str
+    status: RunStatus = "READY"
+    started_at: datetime = Field(default_factory=now)
+    finished_at: datetime | None = None
+    elapsed_ms: float | None = None
+    summary: dict[str, int] | None = None
+
+    def close(self, tasks: list[TaskRecord], *, interrupted: bool, cancelled: bool):
+        self.finished_at = now()
+        self.elapsed_ms = round((self.finished_at - self.started_at).total_seconds() * 1000, 2)
+        self.summary = {
+            status.lower(): sum(t.status == status for t in tasks)
+            for status in ("PENDING", "RUNNING", "SUCCEEDED", "FAILED", "SKIPPED")
+        }
+        self.summary["total"] = len(tasks)
+        if interrupted:
+            self.status = "INTERRUPTED"
+        elif cancelled or self.summary["skipped"]:
+            self.status = "STOPPED"
+        else:
+            self.status = "COMPLETED"
+
+
+class ExperimentError(Exception):
+    def __init__(self, code: int, message: str, **data):
+        super().__init__(message)
+        self.code = code
+        self.data = data or None

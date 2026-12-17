@@ -16,6 +16,7 @@ class Run:
     client: Ollama
     recorder: Recorder
     request: httpx.Request | None = None
+    expected_digest: str | None = None
 
 
 def prepare_request(state: AgentState, runtime: Runtime[Run]) -> dict:
@@ -41,11 +42,15 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
         details = await run.client.describe(config.model)
         run.recorder.write("model.json", details)
         metadata = {key: details[key] for key in ("version", "name", "digest")}
+        if run.expected_digest is not None and metadata["digest"] != run.expected_digest:
+            raise ValueError("本地模型版本已变化，请结束当前实验并重新准备")
         request = run.request
         if request is None:
             raise ValueError("尚未构建请求")
         started = perf_counter()
         with (run.recorder.path / "response.ndjson").open("wb", buffering=0) as raw:
+            if run.expected_digest is not None:
+                writer({"type": "round_started"})
             async for chunk in run.client.chat(request, config.runtime.timeout_seconds, raw):
                 usage.setdefault("first_chunk_ms", round((perf_counter() - started) * 1000, 2))
                 for key, fragments in parts.items():

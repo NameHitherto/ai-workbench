@@ -41,6 +41,8 @@ class Ollama:
         installed = next((m for m in await self.models() if m["name"] == model.name), None)
         if installed is None:
             raise ValueError(f"本地未安装 {model.name}，请使用 benchmark models 查看可用模型")
+        if not isinstance(installed.get("digest"), str) or not installed["digest"].strip():
+            raise ValueError("缺少本地模型 digest")
         details = await self.show(model.name)
         values = thinking_values(details)
         if model.think is not None and model.think not in values:
@@ -54,6 +56,23 @@ class Ollama:
             "digest": installed["digest"],
             "show": details,
         }
+
+    async def preload(self, name: str, timeout: float) -> None:
+        """Load the verified local model without submitting a prompt or opening a chat."""
+        async with asyncio.timeout(timeout), self._client() as client:
+            response = await client.post(
+                "/api/generate", json={"model": name, "stream": False}, timeout=timeout
+            )
+            data = response.raise_for_status().json()
+        if (
+            not isinstance(data, dict)
+            or data.get("error")
+            or data.get("model") != name
+            or data.get("done") is not True
+            or data.get("done_reason") not in (None, "load")
+            or data.get("response")
+        ):
+            raise ValueError("Ollama 未确认目标模型已加载")
 
     def prepare(self, model: Model, messages: list[dict]) -> httpx.Request:
         payload = {
