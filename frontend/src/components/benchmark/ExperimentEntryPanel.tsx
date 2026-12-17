@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   FlaskConical,
+  History,
   Loader2,
   Sparkles,
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import {
 import { getErrorMessage } from '../../api/request';
 import type {
   ExperimentManifest,
+  ExperimentTrace,
   PreparedExperiment,
 } from '../../types/benchmarkExperiment';
 import {
@@ -23,6 +25,7 @@ import ExperimentPlayerOverlay from './ExperimentPlayerOverlay';
 import ExperimentPrepareCard, {
   type PrepareFailureState,
 } from './ExperimentPrepareCard';
+import ExperimentTraceSection from './trajectory/ExperimentTraceSection';
 
 export default function ExperimentEntryPanel() {
   const [preparing, setPreparing] = useState(false);
@@ -34,6 +37,10 @@ export default function ExperimentEntryPanel() {
   const [activeExperiment, setActiveExperiment] = useState<PreparedExperiment | null>(null);
   const [lastManifest, setLastManifest] = useState<ExperimentManifest | null>(null);
   const [finishError, setFinishError] = useState('');
+
+  const [loadingTrace, setLoadingTrace] = useState(false);
+  const [latestTrace, setLatestTrace] = useState<ExperimentTrace | null>(null);
+  const [traceError, setTraceError] = useState('');
 
   const handlePrepare = async () => {
     setPreparing(true);
@@ -119,11 +126,24 @@ export default function ExperimentEntryPanel() {
     }
   };
 
+  const handleLoadLatestTrace = async () => {
+    setLoadingTrace(true);
+    setTraceError('');
+    try {
+      const trace = await benchmarkExperimentApi.getLatestLogiQa2Trace();
+      setLatestTrace(trace);
+    } catch (err) {
+      setTraceError(getErrorMessage(err));
+    } finally {
+      setLoadingTrace(false);
+    }
+  };
+
   const manifestStatusMeta = lastManifest ? formatRunStatusMeta(lastManifest.status) : null;
 
   return (
     <div className="space-y-6">
-      {/* 顶部主操作卡片：实验准备 */}
+      {/* 顶部主操作卡片：实验准备 & 查询上次运行轨迹 */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -133,7 +153,7 @@ export default function ExperimentEntryPanel() {
             </h2>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            连接本地 Benchmark 实验引擎执行环境预检、全屏按序推理播放
+            连接本地 Benchmark 实验引擎执行环境预检、全屏按序推理播放与运行轨迹复盘
           </p>
         </div>
 
@@ -150,6 +170,20 @@ export default function ExperimentEntryPanel() {
               <FlaskConical className="w-4 h-4" />
             )}
             <span>{preparing ? '正在准备实验…' : prepared ? '实验已准备就绪' : '实验准备'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={loadingTrace || Boolean(activeExperiment)}
+            onClick={() => void handleLoadLatestTrace()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            {loadingTrace ? (
+              <Loader2 className="w-4 h-4 animate-spin text-primary-500" />
+            ) : (
+              <History className="w-4 h-4 text-indigo-500" />
+            )}
+            <span>{loadingTrace ? '正在加载轨迹…' : '查询上次运行轨迹'}</span>
           </button>
         </div>
       </div>
@@ -196,8 +230,29 @@ export default function ExperimentEntryPanel() {
               )}
             </div>
           </div>
+
+          <button
+            type="button"
+            disabled={loadingTrace}
+            onClick={() => void handleLoadLatestTrace()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>查看本次运行轨迹</span>
+          </button>
         </div>
       )}
+
+      {/* 轨迹查询错误提示 */}
+      {traceError && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/60 text-sm text-rose-700 dark:text-rose-300">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>{traceError}</span>
+        </div>
+      )}
+
+      {/* 上次运行轨迹：任务预览卡片网格 + DeepSeek-Harness 风格轨迹视图 */}
+      {latestTrace && <ExperimentTraceSection trace={latestTrace} />}
 
       {/* 全屏实验运行态浮层 */}
       {activeExperiment && (
