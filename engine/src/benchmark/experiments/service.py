@@ -1,0 +1,158 @@
+import asyncio
+from dataclasses import dataclass
+from pathlib import Path
+from time import perf_counter
+
+import httpx
+import psycopg
+from pydantic import ValidationError
+
+from ..benchmarks.base import BenchmarkAdapter, PreparedGroup
+from ..models.ollama.client import Ollama
+from .config import ExperimentSettings
+from .execution import Execution
+from .state import ExperimentError, Manifest
+from .storage import ExperimentStore, camel_keys
+
+
+@dataclass
+class ActiveExperiment:
+    run: Manifest
+    settings: ExperimentSettings
+    group: PreparedGroup
+    item_ids: frozenset[int]
+    digest: str
+    execution: Execution | None = None
+
+
+class ExperimentService:
+    """One service owns the lifecycle and transition lock of one registered benchmark."""
+
+    def __init__(
+        self, adapter: BenchmarkAdapter, path: Path, client: Ollama, dsn: str | None, root: Path
+    ):
+        self.adapter = adapter
+        self.path = path
+        self.client = client
+        self.dsn = dsn
+        self.store = ExperimentStore(root, adapter.slug)
+        self.active: ActiveExperiment | None = None
+        self.transition = asyncio.Lock()
+
+    async def prepare(self) -> dict:
+        if self.transition.locked():
+            raise ExperimentError(409, "正在准备或结束实验")
+        async with self.transition:
+            if self.active:
+                raise ExperimentError(409, "请先结束当前实验", runId=self.active.run.run_id)
+            return await self._prepare()
+
+    async def _prepare(self) -> dict:
+        health = {}
+        try:
+            settings, inference = ExperimentSettings.load(self.path)
+        except (OSError, ValueError) as exc:
+            raise ExperimentError(
+                422, f"实验配置无效，{exc}", stage="config", health=health
+            ) from exc
+
+        try:
+            if not self.dsn:
+                raise psycopg.OperationalError()
+            group = await asyncio.to_thread(
+                self.adapter.prepare_group, self.dsn, settings.experiment.item_ids, inference
+            )
+        except psycopg.Error as exc:
+            health["database"] = "DOWN"
+            raise ExperimentError(
+                503,
+                "题库读取失败，请检查 BENCHMARK_DATABASE_URL、连接及只读权限",
+                stage="database",
+                health=health,
+            ) from exc
+        except (OSError, UnicodeError) as exc:
+            health.update(database="UP", dataset="READY")
+            raise ExperimentError(422, "无法加载提示词", stage="templates", health=health) from exc
+        except ValueError as exc:
+            health.update(database="UP", dataset="INVALID")
+            message = "题库字段不符合契约" if isinstance(exc, ValidationError) else str(exc)
+            raise ExperimentError(422, message, stage="dataset", health=health) from exc
+
+        health.update(database="UP", dataset="READY")
+
+        try:
+            model = await self.client.describe(inference.model)
+        except httpx.HTTPError as exc:
+            health["ollama"] = "DOWN"
+            raise ExperimentError(503, "Ollama 服务不可用", stage="ollama", health=health) from exc
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            health.update(ollama="UP", model="UNAVAILABLE")
+            message = str(exc) if isinstance(exc, ValueError) else "模型信息不完整"
+            raise ExperimentError(422, message, stage="model", health=health) from exc
+        health.update(ollama="UP", model="AVAILABLE")
+
+        preload_started = perf_counter()
+        try:
+            await self.client.preload(model["name"], inference.runtime.timeout_seconds)
+        except (TimeoutError, httpx.HTTPError, ValueError) as exc:
+            health["preload"] = "FAILED"
+            timed_out = isinstance(exc, (TimeoutError, httpx.TimeoutException))
+            message = "Ollama 模型预加载超时" if timed_out else "Ollama 模型预加载失败"
+            raise ExperimentError(503, message, stage="preload", health=health) from exc
+        health["preload"] = "READY"
+        model["preloadMs"] = round((perf_counter() - preload_started) * 1000, 2)
+
+        config = {
+            name: camel_keys(data)
+            for name, data in (settings.model_dump() | inference.model_dump()).items()
+        }
+        try:
+            run = self.store.create(config, model, group.templates, group.snapshots)
+        except OSError as exc:
+            raise ExperimentError(500, "无法保存实验快照", stage="storage", health=health) from exc
+        self.active = ActiveExperiment(
+            run,
+            settings,
+            group,
+            frozenset(item.item_id for item in group.snapshots),
+            model["digest"],
+        )
+        return {
+            "runId": run.run_id,
+            "benchmark": run.benchmark,
+            "status": run.status,
+            "health": health,
+            "model": {key: model[key] for key in ("name", "digest", "preloadMs")},
+            "playback": config["playback"],
+            "items": [{**item.data(), "status": "PENDING"} for item in group.snapshots],
+        }
+
+    def execute(self, run_id: str, item_id: int) -> Execution:
+        if self.transition.locked():
+            raise ExperimentError(409, "正在准备或结束实验")
+        active = self.active
+        if not active or active.run.run_id != run_id:
+            self.store.finished(run_id)
+            raise ExperimentError(409, "实验已结束")
+        if active.run.status != "READY":
+            raise ExperimentError(409, "已有题目正在执行")
+        if item_id not in active.item_ids:
+            raise ExperimentError(404, "题目不在本次实验中")
+        if self.store.load_task(active.run, item_id).status != "PENDING":
+            raise ExperimentError(409, "题目已执行，如需重跑请新建实验")
+        execution = Execution(self.store, active.run, item_id, active.settings)
+        execution.launch(active.group, self.client, active.digest)
+        active.execution = execution
+        return execution
+
+    async def finish(self, run_id: str, *, interrupted: bool = False) -> dict:
+        async with self.transition:
+            active = self.active
+            if not active or active.run.run_id != run_id:
+                return self.store.finished(run_id).data()
+            cancelled = active.run.status == "RUNNING"
+            if cancelled and active.execution:
+                await active.execution.cancel("服务中断" if interrupted else "实验提前结束")
+            self.store.finish(active.run, interrupted=interrupted, cancelled=cancelled)
+            self.active = None
+            return active.run.data()

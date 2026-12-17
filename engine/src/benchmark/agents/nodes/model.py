@@ -1,3 +1,4 @@
+import asyncio
 import json
 from dataclasses import dataclass
 from time import perf_counter
@@ -64,6 +65,19 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
                     writer({"type": "tool_calls", "tool_call": call})
                 if chunk.done:
                     usage.update(chunk.model_dump(exclude={"message", "done"}, exclude_none=True))
+    except asyncio.CancelledError:
+        usage["elapsed_ms"] = round((perf_counter() - started) * 1000, 2)
+        run.recorder.write(
+            "response.json",
+            {
+                "thinking": "".join(parts["thinking"]),
+                "content": "".join(parts["content"]),
+                "tool_calls": tools,
+                "usage": usage,
+                "error": "推理已取消",
+            },
+        )
+        raise
     except (TimeoutError, httpx.TimeoutException):
         error = "Ollama 请求超时"
     except (httpx.HTTPError, ValueError, KeyError) as exc:

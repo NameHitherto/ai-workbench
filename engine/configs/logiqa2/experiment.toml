@@ -1,0 +1,16 @@
+[experiment]
+name = "logiqa2-direct"
+inference_config = "../direct.toml"
+# 改为本机已就绪题库的 benchmark_item.id，顺序即展示顺序。
+item_ids = [101, 102, 103]
+
+[response]
+channels = ["thinking", "content", "tool_calls"]
+mode = "incremental"
+strategy = "paragraph"
+hide_control_tokens = true
+
+[playback]
+question_seconds = 10
+block_seconds = 5
+interval_seconds = 5
