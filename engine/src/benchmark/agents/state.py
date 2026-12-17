@@ -11,5 +11,6 @@ class AgentState(TypedDict):
     ollama: NotRequired[dict]
     thinking: NotRequired[str]
     content: NotRequired[str]
+    tool_calls: NotRequired[list[dict]]
     usage: NotRequired[dict]
     error: NotRequired[str | None]

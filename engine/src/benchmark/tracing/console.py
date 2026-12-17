@@ -1,3 +1,4 @@
+import json
 import sys
 
 
@@ -13,4 +14,9 @@ class Console:
         if self.channel != kind:
             print(f"\n[{kind}]", flush=True)
             self.channel = kind
-        print(event["text"], end="", flush=True)
+        text = (
+            json.dumps(event["tool_call"], ensure_ascii=False)
+            if kind == "tool_calls"
+            else event["text"]
+        )
+        print(text, end="", flush=True)

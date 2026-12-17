@@ -3,10 +3,20 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class Function(BaseModel, extra="allow"):
+    name: str = Field(min_length=1)
+    arguments: dict
+
+
+class ToolCall(BaseModel, extra="allow"):
+    function: Function
+
+
 class Message(BaseModel):
     role: Literal["assistant"]
-    content: str
+    content: str = ""
     thinking: str = ""
+    tool_calls: list[ToolCall] = Field(default_factory=list)
 
 
 class Chunk(BaseModel):

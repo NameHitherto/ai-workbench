@@ -35,6 +35,7 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
     usage = {}
     metadata = {}
     parts = {"thinking": [], "content": []}
+    tools = []
     error = None
     try:
         details = await run.client.describe(config.model)
@@ -52,6 +53,10 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
                     if text:
                         fragments.append(text)
                         writer({"type": key, "text": text})
+                for tool in chunk.message.tool_calls:
+                    call = tool.model_dump()
+                    tools.append(call)
+                    writer({"type": "tool_calls", "tool_call": call})
                 if chunk.done:
                     usage.update(chunk.model_dump(exclude={"message", "done"}, exclude_none=True))
     except (TimeoutError, httpx.TimeoutException):
@@ -63,12 +68,13 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
         "ollama": metadata,
         "thinking": "".join(parts["thinking"]),
         "content": "".join(parts["content"]),
+        "tool_calls": tools,
         "usage": usage,
         "error": error,
     }
 
 
 def save_response(state: AgentState, runtime: Runtime[Run]) -> dict:
-    result = {key: state[key] for key in ("thinking", "content", "usage", "error")}
+    result = {key: state[key] for key in ("thinking", "content", "tool_calls", "usage", "error")}
     runtime.context.recorder.write("response.json", result)
     return {}
