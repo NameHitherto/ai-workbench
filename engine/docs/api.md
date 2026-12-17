@@ -1,0 +1,233 @@
+# LogiQA2 实验 API
+
+服务运行在本机。前端按「实验准备 → 执行一道题并播放 → 继续下一题 → 结束实验 → 查询轨迹」调用。准备阶段预加载本地模型，每道题只发起一次推理。HTTP 实验不运行 Inspect，不判分，也不执行工具。
+
+## 准备和启动
+
+在 `engine/` 下执行 `uv sync --locked`。按 [README](../README.md#连接题库和本地模型) 设置本目录的 `.env`，提供只读 `BENCHMARK_DATABASE_URL` 和本机 `BENCHMARK_OLLAMA_BASE_URL`。可用 `uv run benchmark models` 核对 [direct.toml](../configs/direct.toml) 中的模型名和 `think` 档位。
+
+将 [experiment.toml](../configs/logiqa2/experiment.toml) 的示例 ID 换成本机题库详情中的数字 ID，再启动服务。
+
+```powershell
+uv run benchmark serve --config configs/logiqa2/experiment.toml
+```
+
+- 基址为 `http://127.0.0.1:8001`，可用 `--port` 改端口。参见 [Swagger UI](http://127.0.0.1:8001/docs) 和 [OpenAPI](http://127.0.0.1:8001/openapi.json)。
+- 仅在本机运行一个服务进程。请勿启动多个 worker 共享日志目录。服务无用户鉴权，日志含完整题目、提示词及模型输出。
+- 从浏览器直接跨域访问时，默认允许 `http://localhost:5173` 和 `http://127.0.0.1:5173`。用环境变量 `BENCHMARK_CORS_ORIGINS` 设置逗号分隔的完整来源，修改后重启服务。
+- 服务可在数据库和 Ollama 离线时启动并查询已有记录。启动服务不会自动创建实验。
+
+### 前端同源代理
+
+页面使用相对路径 `/engine/api/v1/benchmarks/logiqa2/experiments/prepare` 等调用引擎，无需拼接 Java 的 `VITE_API_BASE_URL`。两个代理均保留完整路径和浏览器的 Host。`/api` 和 `/ws` 仍转发给 Java。
+
+| 环境 | `/engine/` 目标 | 配置 |
+| --- | --- | --- |
+| Vite 开发服务器 | `http://127.0.0.1:8001` | 可用 `VITE_ENGINE_PROXY_TARGET` 覆盖，值只含协议、主机和端口 |
+| Compose 的 Nginx | `http://host.docker.internal:8001` | 引擎在宿主机单独启动，Nginx 关闭代理缓冲以实时发送 SSE |
+
+使用 Docker Desktop 时先保持引擎默认监听地址。Linux 上 Compose 将 `host.docker.internal` 映射到宿主机网关，如容器无法访问回环地址，可用 `uv run benchmark serve --host <宿主机网关地址>` 监听对应接口。引擎没有用户鉴权，前端代理也可访问题目和轨迹，请仅向可信网络开放。
+
+### 实验配置
+
+```toml
+[experiment]
+name = "logiqa2-direct"
+inference_config = "../direct.toml"
+item_ids = [101, 102, 103]
+
+[response]
+channels = ["thinking", "content", "tool_calls"]
+mode = "incremental"
+strategy = "paragraph"
+hide_control_tokens = true
+
+[playback]
+question_seconds = 10
+block_seconds = 5
+interval_seconds = 5
+```
+
+- `inference_config` 相对实验 TOML 所在目录解析。`item_ids` 使用 `benchmark_item.id`，必须为非空、互不重复的正整数列表。顺序决定题组顺序。每次准备实验时重新加载配置，准备完成后使用冻结的题组、提示词及推理参数。
+- `channels` 只控制展示块。`round_completed` 和原始轨迹仍包含所有通道。`thinking` 是 Ollama 明确返回的字段，缺失时不会从正文推断。默认提示词要求正文只给答案，因此未开启思考时可能仅产生一个答案块。
+- `incremental` 在边界确定后立即发块。`after_completion` 在整轮成功后统一切分并连续发出。两者都按原始流记录 Ollama 响应，复用相同段落规则。
+- `paragraph` 按空行分段，兼容 LF、CRLF 和仅含空格或制表符的空行。保留段内单换行，去除段首尾空白。通道切换、正常结束时输出剩余非空段落。超长段落不截断，异常时不发送未完成的尾段。
+- `hide_control_tokens` 仅隐藏展示文本中的[已知控制标记](../src/benchmark/responses/filters.py)，如 `<think>`、`</think>` 和 `<|im_end|>`。工具调用按完整对象展示，参数保留原值。
+- 三项展示时间均为正数，单位为秒（`interval_seconds` 为题间静默等待秒数）。服务只返回时长并计算单题内时间指标，播放与题间静默由前端控制。
+
+## HTTP 契约
+
+引擎前缀为 `/engine/api/v1`。每个基准独立注册 `/benchmarks/{benchmark}/experiments` 下的四个接口。目前仅支持小写 `logiqa2`，未注册的基准返回 404。题目字段 `datasetId` 区分基准内部的数据集，题组可以跨语言和数据划分。准备、结束和轨迹结果均包含 `benchmark`。
+
+以下路径均相对基址。三个 POST 都无请求体。普通 JSON 使用 `{code, message, data}`，成功时 HTTP 和 `code` 均为 200。`runId` 为 32 位小写十六进制字符串，时间戳统一使用 UTC。原始模型数据保留 Ollama 自己的字段名和单位。
+
+### 1. 实验准备 POST /engine/api/v1/benchmarks/logiqa2/experiments/prepare
+
+先检查配置，再用一次 PostgreSQL 只读查询加载指定的 READY 题目。任一题不可用则整组失败。释放数据库连接后检查 Ollama、本地模型、digest 及思考档位。
+
+检查通过后向本机 Ollama 的 `/api/generate` 发送[空提示预加载请求](https://docs.ollama.com/faq#how-can-i-preload-a-model-into-ollama-to-get-faster-response-times)。请求只包含模型名和 `stream=false`。每次实验准备只预加载一次，不发送题目和模板，不生成答题轮次。模型驻留时间沿用 Ollama 的配置。若长时间未执行或模型被移出内存，首次执行仍可能需要加载。
+
+前端等待 `READY` 后再调用单题执行接口，从发起执行请求时开始计时。预加载使用 `runtime.timeout_seconds` 作为超时上限，前端应为准备请求留出额外的检查时间。`model.preloadMs` 为服务端实测的预加载请求耗时，单位为毫秒，保存在模型快照中，不计入单题推理和播放时间。以下为单题示例。
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "benchmark": "logiqa2",
+    "runId": "0123456789abcdef0123456789abcdef",
+    "status": "READY",
+    "health": {"database":"UP","dataset":"READY","ollama":"UP","model":"AVAILABLE","preload":"READY"},
+    "model": {"name":"qwen3.5:9b","digest":"sample-digest","preloadMs":10236.5},
+    "playback": {"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5},
+    "items": [{
+      "itemId":101,"task":"MRC","language":"zh","context":"材料",
+      "question":"选择一项","options":["甲","乙"],"status":"PENDING",
+      "datasetId":1,"split":"dev","sourceId":"q1","itemHash":"ih","datasetHash":"dh"
+    }]
+  }
+}
+```
+
+每个基准同一时刻只允许一个活动实验。正在准备时重复请求返回 409，已有活动实验时还会返回可用于结束实验的 `data.runId`。所有题目执行后仍需显式结束。
+
+### 2. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/items/{itemId}/execute
+
+响应为 `text/event-stream`。前端使用 POST fetch 或现有 `streamSse`，将每条 `data:` 解析成单个 JSON 对象。数据采用 UTF-8，每个事件以空行结束。10 秒无业务数据时发送 `: heartbeat` 注释，忽略即可。处理 HTTP 错误后再开始读流。
+
+```text
+data: {"type":"task_started","itemId":101}
+
+data: {"type":"round_started","itemId":101,"round":1}
+
+data: {"type":"block","itemId":101,"round":1,"blockIndex":1,"channel":"content","text":"答案：B","charCount":4,"readyMs":850,"intervalMs":null}
+
+data: {"type":"round_completed","itemId":101,"round":1,"thinking":"","content":"答案：B","toolCalls":[],"usage":{"doneReason":"stop","firstChunkMs":600,"elapsedMs":800,"evalCount":4,"evalDuration":200000000},"timing":{"elapsedMs":850,"firstChunkMs":600,"firstBlockMs":850,"blockCount":1,"waitCount":0,"waitMs":0,"tokensPerSecond":20}}
+
+data: {"type":"task_completed","itemId":101,"status":"SUCCEEDED"}
+
+```
+
+| 事件 | 处理建议 |
+| --- | --- |
+| `task_started` | 已接受本题，状态为 RUNNING |
+| `round_started` | 即将请求模型。`round` 从 1 开始，当前 direct 图只有一轮 |
+| `block` | 将 `text` 入队，按单题内从 1 开始的 `blockIndex` 播放。`channel` 区分思考、正文和工具调用 |
+| `round_completed` | 保存整轮聚合文本、工具调用、用量和时间指标，避免重复入队 |
+| `task_completed` | 正常终止，继续播放队列中尚未展示的块 |
+| `error` | 失败终止，读取 `message`，不会再收到完成事件 |
+
+工具块同时提供 `text` 和 `toolCall`，后者形如 `{"function":{"name":"lookup","arguments":{"key":"x"}}}`。引擎不会调用该函数。仅将模型返回的内容当作数据展示。
+
+执行前重新核对模型 digest。版本变化会导致任务失败，避免使用不同版本继续同一实验。题组内可按 ID 选择待执行题，同一时间只允许一题运行。断开 SSE 将终止尚在进行的推理，该题标记为 FAILED 并保留部分轨迹。连接中断时前端可能收不到终止事件。禁止自动重试或重连同一题，可执行下一题或结束实验。
+
+#### 播放时序与指标
+
+发起执行请求即展示题目，按 `questionSeconds` 计时。计时结束后每次取一个块，展示完整的 `blockSeconds`。尚未收到下一块且推理仍在进行时单独显示等待状态，到块后重新计满一块时间。收到终止事件且队列为空时结束本题播放。
+
+默认理想播放时间依次为第 10、15、20 秒。实际就绪时间若为第 12、16、24 秒，首块等待 2 秒，第二块在第 17 秒播放，第三块在第 22 秒开始等待 2 秒，共等待 2 次、4 秒。
+
+- `readyMs`、`timing.firstBlockMs`、`timing.elapsedMs` 从服务端接受本题起算，`intervalMs` 为相邻块就绪间隔，第一块为 null。
+- `usage.firstChunkMs` 和 `usage.elapsedMs` 从模型聊天请求起算。`usage` 中的 `evalDuration` 等 Ollama 原生时长单位为纳秒。`tokensPerSecond` 按生成 Token 和 `evalDuration` 计算，数据不足时为 null。
+- `timing.waitCount` 和 `waitMs` 模拟按序播放，包含前面等待造成的顺延，不含网络和浏览器渲染时间。冷启动或无空行的长文本仍可能触发等待。
+
+#### 用真实 Ollama 检验播放时序
+
+先在 `engine/.env` 配置只读题库连接和本机 Ollama 地址，确认配置中的每个 ID 都可以用于推理。在 `engine/` 目录运行以下 PowerShell 命令。普通 `pytest` 默认跳过该测试。
+
+```powershell
+$env:BENCHMARK_LIVE = "1"
+try {
+    uv run pytest -q -s tests/test_live_api.py
+} finally {
+    Remove-Item Env:BENCHMARK_LIVE
+}
+```
+
+默认读取 `configs/logiqa2/experiment.toml`，可用环境变量 `BENCHMARK_LIVE_CONFIG` 指向另一个实验配置。测试在本机临时端口启动服务，通过 `/api/ps` 记录准备前的驻留状态并核对准备后已加载的模型 digest，打印预加载耗时。随后按配置顺序对每道题真实推理一次，核对 SSE 顺序、展示块和持久化记录，并按 HTTP 客户端的到达时间模拟播放。测试不会主动卸载模型。
+
+终端打印本次目录，位于 `logs/live/` 下，与常规 API 的历史记录隔离。`client-timing.json` 记录各块到达时间、整题耗时、每次额外等待秒数、最长块字符数、结束原因和正文是否非空。对照各轮 `timing.json` 可区分服务端就绪时间与客户端收到时间。
+
+测试通过表示链路和记录一致。若 `doneReason` 为 `length` 或没有正文，测试会给出警告。即使收到 `task_completed`，也应检查结束原因及正文后再判断是否有答案。测试不读取标准答案，不测正确率。
+
+开启思考时，Ollama 的 `num_predict` 同时限制思考和正文的生成总量。若模型在输出选项前达到上限，可提高 [direct.toml](../configs/direct.toml) 中的 `num_predict` 并重新准备实验。该文件也用于 CLI 和 Inspect，复现实验时请核对原轨迹中的生成上限。
+
+### 3. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/finish
+
+结束时会取消运行中的题目并记为 FAILED，未执行题记为 SKIPPED。全部题目已尝试且结束时无在途推理则为 COMPLETED，否则为 STOPPED。重复结束返回相同结果。
+
+```json
+{
+  "code":200,"message":"success",
+  "data":{
+    "benchmark":"logiqa2","runId":"0123456789abcdef0123456789abcdef","status":"COMPLETED",
+    "startedAt":"2026-12-16T10:00:00Z","finishedAt":"2026-12-16T10:00:20Z",
+    "elapsedMs":20000,
+    "summary":{"total":1,"pending":0,"running":0,"succeeded":1,"failed":0,"skipped":0}
+  }
+}
+```
+
+### 4. GET /engine/api/v1/benchmarks/logiqa2/experiments/latest/trace
+
+返回 LogiQA2 最近结束的一组，包括 STOPPED 和服务中断恢复的 INTERRUPTED 实验。正在运行的实验和初始化失败均不会覆盖该记录。无需数据库或模型在线。以下为单题轨迹示例，模型元数据及模板内容已简化。
+
+```json
+{
+  "code":200,"message":"success",
+  "data":{
+    "benchmark":"logiqa2","runId":"0123456789abcdef0123456789abcdef","status":"COMPLETED",
+    "startedAt":"2026-12-16T10:00:00Z","finishedAt":"2026-12-16T10:00:20Z","elapsedMs":20000,
+    "summary":{"total":1,"pending":0,"running":0,"succeeded":1,"failed":0,"skipped":0},
+    "config":{
+      "experiment":{"name":"demo","itemIds":[101],"inferenceConfig":"../direct.toml"},
+      "response":{"mode":"incremental","channels":["thinking","content","tool_calls"],"strategy":"paragraph","hideControlTokens":true},
+      "playback":{"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5},
+      "agent":{"name":"direct","prompt":"logiqa2"},
+      "model":{"name":"qwen3.5:9b","temperature":0,"seed":42,"numPredict":12288,"think":null},
+      "runtime":{"timeoutSeconds":300,"stream":true,"maxRetries":0},
+      "trace":{"saveRequest":true,"saveRawStream":true}
+    },
+    "model":{"name":"qwen3.5:9b","digest":"sample-digest","version":"test","url":"http://127.0.0.1:11434","preloadMs":10236.5,"show":{}},
+    "templates":{"MRC_zh":{"system":"选择一项","user":"{context}\n{question}\n{options}"}},
+    "playback":{"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5},
+    "items":[{
+      "itemId":101,"status":"SUCCEEDED","task":"MRC","language":"zh",
+      "startedAt":"2026-12-16T10:00:01Z","finishedAt":"2026-12-16T10:00:01.850Z","error":null,
+      "context":"材料","question":"选择一项","options":["甲","乙"],
+      "datasetId":1,"split":"dev","sourceId":"q1","itemHash":"ih","datasetHash":"dh",
+      "rounds":[{
+        "round":1,
+        "request":{"model":"qwen3.5:9b","messages":[{"role":"system","content":"选择一项"},{"role":"user","content":"材料\n选择一项\nA. 甲\nB. 乙"}],"stream":true,"options":{"temperature":0,"seed":42,"num_predict":12288}},
+        "rawResponse":{"encoding":"utf-8","data":"{\"message\":{\"role\":\"assistant\",\"content\":\"答案：B\"},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":4,\"eval_duration\":200000000}\n"},
+        "response":{"thinking":"","content":"答案：B","toolCalls":[]},
+        "blocks":[{"type":"block","itemId":101,"round":1,"blockIndex":1,"channel":"content","text":"答案：B","charCount":4,"readyMs":850,"intervalMs":null}],
+        "usage":{"doneReason":"stop","firstChunkMs":600,"elapsedMs":800,"evalCount":4,"evalDuration":200000000},
+        "timing":{"elapsedMs":850,"firstChunkMs":600,"firstBlockMs":850,"blockCount":1,"waitCount":0,"waitMs":0,"tokensPerSecond":20},
+        "error":null
+      }]
+    }]
+  }
+}
+```
+
+轨迹按配置顺序包含全部题目。未发起聊天请求的题目返回空 `rounds`。失败时检查题目和轮次的 `error`。`rawResponse.data` 是原始 NDJSON 字符串，遇到非法 UTF-8 则 `encoding` 为 `base64`，对整个字段解码即可还原原始字节。异常退出时部分聚合数据可能缺失，优先查看已落盘的原始流。
+
+目录为 `logs/experiments/logiqa2/<runId>/`，包含实验清单、配置、模板、模型、题组和 `items/<itemId>/task.json`。每轮在 `rounds/001/` 等子目录保留请求体、原始响应、聚合结果、展示块及计时信息。`logs/experiments/logiqa2/latest.json` 只指向本基准最近结束的实验。日志不自动清理。
+
+## 错误处理
+
+流建立前按 HTTP 状态码处理 JSON 错误。403 表示来源不允许，404 表示实验、题目或历史记录不存在，409 表示状态冲突，422 表示参数、配置、题组或模型不可用，503 表示依赖服务不可用，500 表示存储异常。
+
+实验准备失败时 `data.stage` 指出阶段，`health` 只包含已检查的组件。预加载失败或超时会返回 503，不创建活动实验，不覆盖上次已结束的轨迹。修复后可重新准备。
+
+```json
+{"code":503,"message":"Ollama 模型预加载超时","data":{"stage":"preload","health":{"database":"UP","dataset":"READY","ollama":"UP","model":"AVAILABLE","preload":"FAILED"}}}
+```
+
+流建立后的错误通过 SSE 发出，此时 HTTP 状态仍为 200。
+
+```text
+data: {"type":"error","itemId":101,"round":1,"message":"Ollama 请求超时"}
+
+```

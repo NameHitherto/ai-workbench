@@ -25,7 +25,7 @@ InterviewGuide 是一个集成了简历分析、模拟面试（文字 + 语音�
 | 项目 | 目录 | 职责 |
 | --- | --- | --- |
 | AI 面试平台 | [app/](app/) 和 [frontend/](frontend/) | 提供面试服务，导入和维护 Benchmark 题库 |
-| [Benchmark 实验引擎](engine/README.md) | [engine/](engine/) | 使用 Python 和 uv 独立运行单题实验、评分和复盘 |
+| [Benchmark 实验引擎](engine/README.md) | [engine/](engine/) | 使用 Python 和 uv 运行单题实验、评分、复盘及题组实验 API |
 
 两个项目通过 [PostgreSQL 题库契约](engine/README.md#题库契约)共享数据。题库就绪后，运行实验只需连接数据库和本机 Ollama，可以关闭平台前后端。
 
@@ -653,7 +653,9 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 - 导入按 SHA-256 跳过相同内容，用行号区分重复来源 ID。增量导入不会删除既有题目。旧版英文 dev 或 NLI 如果缺少有效数据，请重新导入以更新摘要。
 - [Python 实验引擎](engine/README.md) 只读访问 PostgreSQL，由 LangGraph 调用本地 Ollama，Inspect AI 评分并提供可视化复盘。导入完成后可以关闭 Java 服务。
 
-实验引擎按命令运行，无需启动 Python 后台服务。在仓库根目录执行 `uv run --directory engine benchmark models` 检查本机 Ollama。首次跑题请先按[引擎说明](engine/README.md)配置只读数据库连接。查看已有记录可直接执行 `uv run --directory engine inspect view --host 127.0.0.1 --port 7575`，打开 [Inspect View](http://127.0.0.1:7575/)。
+首次跑题请先按[引擎说明](engine/README.md)配置只读数据库连接。在仓库根目录执行 `uv run --directory engine benchmark models` 检查本机 Ollama。单题命令无需启动后台服务，查看已有记录可执行 `uv run --directory engine inspect view --host 127.0.0.1 --port 7575`，打开 [Inspect View](http://127.0.0.1:7575/)。
+
+使用[题组实验 API](engine/docs/api.md) 时单独运行 `uv run --directory engine benchmark serve`。Vite 和 Nginx 将 `/engine/` 请求转发给 Python 引擎，保留 `/api` 和 `/ws` 给 Java 服务。当前实验入口为 `/engine/api/v1/benchmarks/logiqa2/experiments`。
 
 **升级提示**　启动新后端前停止旧版本。Flyway 迁移 `V20261215` 会永久删除 `benchmark_trace_event`、`benchmark_trial` 和 `benchmark_run`，保留题库、导入队列及其他业务表。如需保留旧实验，请在升级前导出。
 

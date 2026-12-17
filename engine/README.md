@@ -1,6 +1,18 @@
-# LogiQA2 单题实验
+# Benchmark 实验引擎
 
-这是独立的 Python 命令行项目。核心包 `src/benchmark/` 每次读取一道题，通过 LangGraph 调用本机 Ollama，并用 Inspect AI 评分。引擎无需构建或启动面试平台。
+这是独立的 Python 项目。CLI 支持单题推理和 Inspect AI 评分，HTTP 服务支持题组实验、按题执行、段落级 SSE 和历史轨迹查询。两者共用 LangGraph 和本机 Ollama 原生客户端，无需构建或启动面试平台。
+
+## 启动实验 API
+
+按下文准备环境和题库，修改 [LogiQA2 实验配置](configs/logiqa2/experiment.toml) 中的示例题目 ID，在 [direct.toml](configs/direct.toml) 中填写本地模型名。运行 `uv run benchmark serve`，打开 [Swagger UI](http://127.0.0.1:8001/docs)。详见[前端接入与 API 文档](docs/api.md)。
+
+服务以 `/engine/api/v1/benchmarks/{benchmark}/experiments` 为实验入口，目前仅注册 `logiqa2`。默认读取 `configs/logiqa2/experiment.toml`，可用 `--config` 指定另一份 LogiQA2 配置。前端通过 Vite 或 Nginx 同源代理访问，配置和启动方式见[同源代理](docs/api.md#前端同源代理)。
+
+## 基准适配
+
+[LogiQA2 适配器](src/benchmark/benchmarks/logiqa2/adapter.py) 负责只读加载题组、冻结提示词和选择推理图。HTTP、CLI、Inspect 共用同一个 [LangGraph 图](src/benchmark/benchmarks/logiqa2/direct.py)。引擎统一负责预加载、实验生命周期、流式分块和轨迹存储。
+
+接入新基准时实现[适配器与题组协议](src/benchmark/benchmarks/base.py)，提供自己的题目结构、读取逻辑、提示词和推理策略。在 [API 入口](src/benchmark/api/app.py) 注册适配器和两种题目响应类型，按基准标识配置 `configs/<基准>/experiment.toml`。只有注册过的基准会生成路由和 OpenAPI 文档。数据库中的 `dataset_id` 表示该基准下的一份数据集。
 
 ## 运行环境
 
@@ -12,14 +24,18 @@
 | 列出本地模型 | 本机 Ollama |
 | 预览单题请求 | PostgreSQL |
 | 运行单题推理 | PostgreSQL 和本机 Ollama |
+| API 实验准备（含模型预加载） | PostgreSQL 和本机 Ollama |
+| API 执行已准备的题目 | 本机 Ollama |
+| API 读取历史轨迹 | 无 |
 
 ## 题库契约
 
-面试平台负责导入和维护题库。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取题目](src/benchmark/datasets/repository.py)。
+面试平台负责导入和维护题库。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/benchmark/benchmarks/logiqa2/repository.py)。
 
 - `--item-id` 对应 `public.benchmark_item.id`。通过 `dataset_id` 关联 `public.benchmark_dataset.id`。
 - 数据集须满足 `benchmark_code = 'LOGIQA2'`、`status = 'READY'` 且 `content_sha256 IS NOT NULL`。
 - 下方授权示例列出了查询所需的全部字段。标准答案 `gold_answer` 用于评分，不进入模型请求。
+- API 只读批量选题，单独为 API 授权时可省略 `gold_answer` 列。引擎将本基准的实验快照、轨迹和最近实验索引保存在 `logs/experiments/logiqa2/`，不会写入题库。
 
 ## 启动复盘页面
 
@@ -91,4 +107,4 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-测试使用模拟响应，无需运行 Ollama 或数据库。图定义在 [agents/direct.py](src/benchmark/agents/direct.py)，单次实验使用新状态。`evaluation/` 仅负责样本适配、日志与评分。
+默认测试使用模拟响应，无需运行 Ollama 或数据库。可单独启用[真实 Ollama 播放时序测试](docs/api.md#用真实-ollama-检验播放时序)。单次实验使用新状态。`evaluation/` 仅负责样本适配、日志与评分。
