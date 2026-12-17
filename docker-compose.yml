@@ -168,6 +168,8 @@ services:
   frontend:
     build: ./frontend
     container_name: interview-frontend
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - app
     ports:
