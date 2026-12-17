@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, BrainCircuit, Database } from 'lucide-react';
+import { BookOpen, BrainCircuit, Database, FlaskConical } from 'lucide-react';
 import { benchmarkApi } from '../api/benchmark';
 import { getErrorMessage } from '../api/request';
 import type {
@@ -11,6 +11,7 @@ import type {
   BenchmarkTagCount,
 } from '../types/benchmark';
 import DatasetImportPanel from '../components/benchmark/DatasetImportPanel';
+import ExperimentEntryPanel from '../components/benchmark/ExperimentEntryPanel';
 import QuestionBrowser from '../components/benchmark/QuestionBrowser';
 import QuestionDetailCard from '../components/benchmark/QuestionDetailCard';
 import {
@@ -18,7 +19,7 @@ import {
   pickDefaultReadyDatasetId,
 } from '../components/benchmark/benchmarkHelpers';
 
-type BenchmarkTab = 'datasets' | 'questions';
+type BenchmarkTab = 'datasets' | 'questions' | 'experiment';
 
 const LOGIQA2_CODE = 'LOGIQA2';
 const DATASET_POLL_INTERVAL_MS = 2000;
@@ -26,7 +27,8 @@ const DATASET_POLL_INTERVAL_MS = 2000;
 export default function LogiQa2BenchmarkPage() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
-  const activeTab = tabParam === 'questions' ? tabParam : 'datasets';
+  const activeTab: BenchmarkTab =
+    tabParam === 'questions' || tabParam === 'experiment' ? tabParam : 'datasets';
   const setActiveTab = (tab: BenchmarkTab) => setParams({ tab });
 
   const [benchmarkInfo, setBenchmarkInfo] = useState<BenchmarkInfo | null>(null);
@@ -51,6 +53,7 @@ export default function LogiQa2BenchmarkPage() {
   const [detailError, setDetailError] = useState('');
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const datasetsFetchedRef = useRef(false);
 
   const loadDatasets = useCallback(async (silent = false) => {
     if (!silent) {
@@ -80,9 +83,14 @@ export default function LogiQa2BenchmarkPage() {
     }
   }, []);
 
+  // 实验引擎支持在关闭 Java 面试平台时独立运行，仅在访问数据集或题库浏览 Tab 时请求平台接口
   useEffect(() => {
+    if (activeTab === 'experiment' || datasetsFetchedRef.current) {
+      return;
+    }
+    datasetsFetchedRef.current = true;
     void loadDatasets(false);
-  }, [loadDatasets]);
+  }, [activeTab, loadDatasets]);
 
   // 有数据集处于 QUEUED / IMPORTING 时每 2 秒自动轮询刷新状态
   const isPolling = hasActiveDatasetImport(datasets);
@@ -257,6 +265,7 @@ export default function LogiQa2BenchmarkPage() {
   const tabs: Array<{ id: BenchmarkTab; label: string; icon: typeof Database }> = [
     { id: 'datasets', label: '数据集', icon: Database },
     { id: 'questions', label: '题库浏览', icon: BookOpen },
+    { id: 'experiment', label: '实验入口', icon: FlaskConical },
   ];
 
   return (
@@ -350,6 +359,8 @@ export default function LogiQa2BenchmarkPage() {
           </div>
         </div>
       )}
+
+      {activeTab === 'experiment' && <ExperimentEntryPanel />}
     </div>
   );
 }

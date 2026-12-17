@@ -1,0 +1,211 @@
+import { useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  FlaskConical,
+  Loader2,
+  Sparkles,
+} from 'lucide-react';
+import {
+  benchmarkExperimentApi,
+  EngineApiError,
+} from '../../api/benchmarkExperiment';
+import { getErrorMessage } from '../../api/request';
+import type {
+  ExperimentManifest,
+  PreparedExperiment,
+} from '../../types/benchmarkExperiment';
+import {
+  formatDurationMs,
+  formatRunStatusMeta,
+} from './experimentHelpers';
+import ExperimentPlayerOverlay from './ExperimentPlayerOverlay';
+import ExperimentPrepareCard, {
+  type PrepareFailureState,
+} from './ExperimentPrepareCard';
+
+export default function ExperimentEntryPanel() {
+  const [preparing, setPreparing] = useState(false);
+  const [resolvingConflict, setResolvingConflict] = useState(false);
+  const [cancellingPrepared, setCancellingPrepared] = useState(false);
+  const [prepared, setPrepared] = useState<PreparedExperiment | null>(null);
+  const [prepareError, setPrepareError] = useState<PrepareFailureState | null>(null);
+
+  const [activeExperiment, setActiveExperiment] = useState<PreparedExperiment | null>(null);
+  const [lastManifest, setLastManifest] = useState<ExperimentManifest | null>(null);
+  const [finishError, setFinishError] = useState('');
+
+  const handlePrepare = async () => {
+    setPreparing(true);
+    setPrepareError(null);
+    setFinishError('');
+    try {
+      const result = await benchmarkExperimentApi.prepareLogiQa2Experiment();
+      setPrepared(result);
+    } catch (err) {
+      setPrepared(null);
+      if (err instanceof EngineApiError) {
+        setPrepareError({
+          code: err.code,
+          message: err.message,
+          stage: err.stage,
+          health: err.health,
+          activeRunId: err.activeRunId,
+        });
+      } else {
+        setPrepareError({
+          code: 503,
+          message: getErrorMessage(err),
+        });
+      }
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  const handleResolveConflictAndRetry = async (activeRunId: string) => {
+    setResolvingConflict(true);
+    setFinishError('');
+    try {
+      await benchmarkExperimentApi.finishLogiQa2Experiment(activeRunId);
+      setPrepareError(null);
+      await handlePrepare();
+    } catch (err) {
+      setPrepareError({
+        code: err instanceof EngineApiError ? err.code : 500,
+        message: getErrorMessage(err),
+      });
+    } finally {
+      setResolvingConflict(false);
+    }
+  };
+
+  const handleCancelPrepared = async (runId: string) => {
+    setCancellingPrepared(true);
+    try {
+      await benchmarkExperimentApi.finishLogiQa2Experiment(runId);
+      setPrepared(null);
+    } catch (err) {
+      setFinishError(getErrorMessage(err));
+    } finally {
+      setCancellingPrepared(false);
+    }
+  };
+
+  const handleStartExperiment = () => {
+    if (!prepared) {
+      return;
+    }
+    // 在用户点击事件同步栈内触发浏览器全屏，确保手势授权生效
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      void document.documentElement.requestFullscreen().catch(() => {
+        // 浏览器策略受限时自动由固定全屏遮罩承接
+      });
+    }
+    setLastManifest(null);
+    setFinishError('');
+    setActiveExperiment(prepared);
+    setPrepared(null);
+  };
+
+  const handleExperimentFinished = (
+    manifest: ExperimentManifest | null,
+    errorMessage?: string,
+  ) => {
+    setActiveExperiment(null);
+    setLastManifest(manifest);
+    if (errorMessage) {
+      setFinishError(errorMessage);
+    }
+  };
+
+  const manifestStatusMeta = lastManifest ? formatRunStatusMeta(lastManifest.status) : null;
+
+  return (
+    <div className="space-y-6">
+      {/* 顶部主操作卡片：实验准备 */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary-500" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              LogiQA 2.0 基准实验控制台
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            连接本地 Benchmark 实验引擎执行环境预检、全屏按序推理播放
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={preparing || Boolean(prepared) || Boolean(activeExperiment)}
+            onClick={() => void handlePrepare()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary-600 hover:bg-primary-700 text-white shadow-sm shadow-primary-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          >
+            {preparing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FlaskConical className="w-4 h-4" />
+            )}
+            <span>{preparing ? '正在准备实验…' : prepared ? '实验已准备就绪' : '实验准备'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 实验准备状态 / 结果可视化 */}
+      <ExperimentPrepareCard
+        prepared={prepared}
+        prepareError={prepareError}
+        preparing={preparing}
+        resolvingConflict={resolvingConflict}
+        cancellingPrepared={cancellingPrepared}
+        onStartExperiment={handleStartExperiment}
+        onResolveConflictAndRetry={(runId) => void handleResolveConflictAndRetry(runId)}
+        onCancelPrepared={(runId) => void handleCancelPrepared(runId)}
+      />
+
+      {/* 实验结束 / 中断反馈提示 */}
+      {finishError && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/60 text-sm text-rose-700 dark:text-rose-300">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>{finishError}</span>
+        </div>
+      )}
+
+      {lastManifest && manifestStatusMeta && (
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-800/60">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  实验已结束（{manifestStatusMeta.label}）
+                </span>
+                <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                  runId: {lastManifest.runId.slice(0, 12)}… · 耗时{' '}
+                  {formatDurationMs(lastManifest.elapsedMs)}
+                </span>
+              </div>
+              {lastManifest.summary && (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  共 {lastManifest.summary.total} 题：成功 {lastManifest.summary.succeeded} · 失败{' '}
+                  {lastManifest.summary.failed} · 跳过 {lastManifest.summary.skipped}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 全屏实验运行态浮层 */}
+      {activeExperiment && (
+        <ExperimentPlayerOverlay
+          experiment={activeExperiment}
+          onFinished={handleExperimentFinished}
+        />
+      )}
+    </div>
+  );
+}
