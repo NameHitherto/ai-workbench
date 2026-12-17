@@ -1,0 +1,92 @@
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from ..benchmarks.base import BenchmarkAdapter
+from ..benchmarks.logiqa2.adapter import LogiQA2Adapter
+from ..benchmarks.logiqa2.items import LogiQA2Snapshot
+from ..config import ROOT
+from ..experiments.service import ExperimentService
+from ..experiments.state import ExperimentError
+from ..models.ollama.client import Ollama
+from .routes import experiment_router
+from .schemas import ItemTrace, PreparedItem
+
+
+class LogiQA2PreparedItem(LogiQA2Snapshot, PreparedItem):
+    pass
+
+
+class LogiQA2ItemTrace(LogiQA2Snapshot, ItemTrace):
+    pass
+
+
+def create_app(config: Path | None, client: Ollama, dsn: str | None, root: Path) -> FastAPI:
+    services: dict[str, ExperimentService] = {}
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        for service in services.values():
+            service.store.recover()
+        try:
+            yield
+        finally:
+            for service in services.values():
+                if service.active:
+                    await service.finish(service.active.run.run_id, interrupted=True)
+
+    app = FastAPI(title="Benchmark 实验引擎", version="1.0", lifespan=lifespan)
+    app.state.services = services
+    origins = os.getenv("BENCHMARK_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    app.state.origins = [origin.strip() for origin in origins.split(",") if origin.strip()]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=app.state.origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+
+    @app.exception_handler(ExperimentError)
+    async def experiment_error(request: Request, exc: ExperimentError):
+        return JSONResponse(
+            {"code": exc.code, "message": str(exc), "data": exc.data}, status_code=exc.code
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        return JSONResponse(
+            {"code": 422, "message": "实验 ID 或题目 ID 格式错误", "data": None}, status_code=422
+        )
+
+    @app.exception_handler(404)
+    async def unknown_endpoint(request: Request, exc: Exception):
+        return JSONResponse(
+            {"code": 404, "message": "未注册的基准或接口", "data": None}, status_code=404
+        )
+
+    @app.exception_handler(OSError)
+    async def storage_error(request: Request, exc: OSError):
+        return JSONResponse(
+            {"code": 500, "message": "实验记录读写失败", "data": None}, status_code=500
+        )
+
+    def register(
+        adapter: BenchmarkAdapter,
+        prepared_item: type[PreparedItem],
+        item_trace: type[ItemTrace],
+        override: Path | None = None,
+    ):
+        if adapter.slug in services:
+            raise ValueError(f"基准重复注册，{adapter.slug}")
+        path = override or ROOT / "configs" / adapter.slug / "experiment.toml"
+        service = ExperimentService(adapter, path, client, dsn, root)
+        services[adapter.slug] = service
+        app.include_router(experiment_router(service, prepared_item, item_trace))
+
+    register(LogiQA2Adapter(), LogiQA2PreparedItem, LogiQA2ItemTrace, config)
+    return app

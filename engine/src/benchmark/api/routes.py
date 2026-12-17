@@ -1,0 +1,67 @@
+import asyncio
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Request
+
+from ..experiments.service import ExperimentService
+from ..experiments.state import ExperimentError, Manifest
+from .schemas import ExperimentTrace, ItemTrace, PreparedExperiment, PreparedItem, Result
+from .streaming import TaskStream
+
+
+async def check_origin(request: Request):
+    origin = request.headers.get("origin")
+    if (
+        origin
+        and origin not in request.app.state.origins
+        and origin != str(request.base_url).rstrip("/")
+    ):
+        raise ExperimentError(403, "请求来源不在允许列表中")
+
+
+API_PREFIX = "/engine/api/v1"
+RunId = Annotated[str, Path(pattern="^[0-9a-f]{32}$")]
+
+
+def experiment_router(
+    engine: ExperimentService, prepared_item: type[PreparedItem], item_trace: type[ItemTrace]
+) -> APIRouter:
+    # Only registered slugs become routes. Request paths never select files or modules.
+    router = APIRouter(
+        prefix=f"{API_PREFIX}/benchmarks/{engine.adapter.slug}/experiments",
+        tags=[engine.adapter.title],
+        dependencies=[Depends(check_origin)],
+        responses={code: {"model": Result[dict | None]} for code in (403, 404, 409, 422, 500, 503)},
+    )
+
+    @router.post(
+        "/prepare", summary="实验准备", response_model=Result[PreparedExperiment[prepared_item]]
+    )
+    async def prepare():
+        """按配置准备题组，检查并预加载本机 Ollama 模型。返回 READY 后可执行单题。"""
+        return {"data": await engine.prepare()}
+
+    @router.post(
+        "/{runId}/items/{itemId}/execute",
+        summary="执行一道题并发送段落级 SSE",
+        response_class=TaskStream,
+        status_code=200,
+        responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+    )
+    async def execute(runId: RunId, itemId: Annotated[int, Path(gt=0)]) -> TaskStream:
+        """只把 block 放入播放队列。task_completed 表示推理结束，error 表示失败。"""
+        return TaskStream(engine.execute(runId, itemId))
+
+    @router.post("/{runId}/finish", summary="结束实验，可提前结束")
+    async def finish(runId: RunId) -> Result[Manifest]:
+        return Result[Manifest](data=await engine.finish(runId))
+
+    @router.get(
+        "/latest/trace",
+        summary="查询本基准最近已结束实验的完整轨迹",
+        response_model=Result[ExperimentTrace[item_trace]],
+    )
+    async def latest():
+        return {"data": await asyncio.to_thread(engine.store.latest_trace)}
+
+    return router

@@ -26,6 +26,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="本地 Benchmark 实验引擎")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("models", help="列出本地模型和可用思考档位")
+    serve = commands.add_parser("serve", help="启动实验 API 服务")
+    serve.add_argument("--config", type=Path, help="覆盖 LogiQA2 实验配置路径")
+    serve.add_argument("--host", default="127.0.0.1", help="监听地址，默认仅本机访问")
+    serve.add_argument("--port", type=int, default=8001)
     run = commands.add_parser("run", help="运行 LogiQA2 单题实验")
     run.add_argument("--item-id", type=int, required=True)
     run.add_argument("--config", type=Path, default=ROOT / "configs/direct.toml")
@@ -45,6 +49,15 @@ def main() -> int:
             return 0
 
         dsn = os.getenv("BENCHMARK_DATABASE_URL")
+        if args.command == "serve":
+            import uvicorn
+
+            from .api.app import create_app
+
+            app = create_app(args.config, client, dsn, ROOT / "logs" / "experiments")
+            uvicorn.run(app, host=args.host, port=args.port)
+            return 0
+
         if not dsn:
             parser.error("请在 engine/.env 设置 BENCHMARK_DATABASE_URL")
         config = Experiment.load(args.config)

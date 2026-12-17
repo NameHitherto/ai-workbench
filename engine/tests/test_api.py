@@ -1,0 +1,570 @@
+import asyncio
+import base64
+import json
+from types import SimpleNamespace
+
+import httpx
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from benchmark.api.app import create_app
+from benchmark.api.streaming import stream_events
+from benchmark.benchmarks.logiqa2.direct import run_direct
+from benchmark.benchmarks.logiqa2.items import Example, Item, Question
+from benchmark.config import Experiment
+from benchmark.evaluation.task import evaluate
+from benchmark.experiments.storage import ExperimentStore
+from benchmark.models.ollama.client import Ollama
+from benchmark.tracing.recorder import Recorder
+
+BASE = "/engine/api/v1/benchmarks/logiqa2/experiments"
+PREPARE = BASE + "/prepare"
+URL = "http://127.0.0.1:11434"
+TOOL = {"function": {"name": "demo", "arguments": {"param": "42"}}}
+
+
+def chunk(**message):
+    return (
+        json.dumps({"message": {"role": "assistant", **message}, "done": False}) + "\n"
+    ).encode()
+
+
+FIRST = chunk(thinking="<think>开始\n\n还没结束")
+LAST = (
+    json.dumps(
+        {
+            "message": {"role": "assistant", "content": "答案：B"},
+            "done": True,
+            "done_reason": "stop",
+            "eval_count": 3,
+            "eval_duration": 100_000_000,
+        }
+    )
+    + "\n"
+).encode()
+
+
+class Stream(httpx.AsyncByteStream):
+    def __init__(self, env):
+        self.env = env
+
+    async def __aiter__(self):
+        yield FIRST[:8]
+        yield FIRST[8:]
+        if self.env.pause:
+            await self.env.release.wait()
+        yield self.env.tail
+
+    async def aclose(self):
+        self.env.closed = True
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.delenv("BENCHMARK_CORS_ORIGINS", raising=False)
+    path = tmp_path / "experiment.toml"
+    path.write_text('[experiment]\nname="test"\nitem_ids=[7, 4]\ninference_config="direct.toml"\n')
+    config = tmp_path / "direct.toml"
+    config.write_text('[model]\nname="mock"\nthink=true\n')
+    items = [
+        Item(
+            question=Question(
+                id=i,
+                task="MRC",
+                language="zh",
+                context=None,
+                question="选哪个？",
+                options=["甲", "乙"],
+            ),
+            dataset_id=1,
+            split="dev",
+            source_id="item",
+            content_hash="itemHash",
+            content_sha256="datasetHash",
+        )
+        for i in [7, 4]
+    ]
+    env = SimpleNamespace(
+        config=config,
+        path=path,
+        requests=[],
+        preload=httpx.Response(
+            200, json={"model": "mock", "done": True, "done_reason": "load", "response": ""}
+        ),
+        calls=[],
+        items=items,
+        digest="hash",
+        model="mock",
+        tail=chunk(tool_calls=[TOOL]) + LAST,
+        pause=False,
+        release=asyncio.Event(),
+        closed=False,
+        root=tmp_path / "experiments",
+    )
+
+    def load_items(dsn, item_ids):
+        env.calls.append("database")
+        assert item_ids == [7, 4]
+        return items
+
+    def respond(request):
+        path = request.url.path
+        env.calls.append(path)
+        if path == "/api/generate":
+            assert request.method == "POST"
+            assert json.loads(request.content) == {"model": "mock", "stream": False}
+            assert (
+                request.extensions["timeout"]["read"]
+                == Experiment.load(config).runtime.timeout_seconds
+            )
+            return env.preload
+        if path == "/api/chat":
+            env.requests.append(request.content)
+            return httpx.Response(200, stream=Stream(env))
+        return httpx.Response(
+            200,
+            json={
+                "/api/tags": {"models": [{"name": env.model, "digest": env.digest}]},
+                "/api/show": {"thinking": {"values": [True]}},
+                "/api/version": {"version": "test"},
+            }[path],
+        )
+
+    monkeypatch.setattr("benchmark.benchmarks.logiqa2.adapter.load_items", load_items)
+    monkeypatch.setattr(
+        Ollama,
+        "_client",
+        lambda self: httpx.AsyncClient(base_url=self.url, transport=httpx.MockTransport(respond)),
+    )
+    env.app = create_app(path, Ollama(URL), "test", env.root)
+    return env
+
+
+def events(response):
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
+
+
+def prepare(client):
+    res = client.post(PREPARE)
+    assert res.status_code == 200, res.text
+    return res.json()["data"]
+
+
+def test_lifecycle_trace_and_request_parity(env, tmp_path):
+    config = Experiment.load(env.config)
+    with TestClient(env.app) as client:
+        paths = client.get("/openapi.json").json()["paths"]
+        assert len(paths) == 4 and BASE not in paths
+        assert paths[PREPARE]["post"]["summary"] == "实验准备"
+        assert client.get(BASE + "/latest/trace").status_code == 404
+        data = prepare(client)
+        assert data["benchmark"] == "logiqa2"
+        assert env.calls == ["database", "/api/tags", "/api/show", "/api/version", "/api/generate"]
+        assert data["health"]["preload"] == "READY"
+        assert data["model"]["preloadMs"] >= 0
+        assert [i["itemId"] for i in data["items"]] == [7, 4]
+        assert data["playback"] == {
+            "questionSeconds": 10,
+            "blockSeconds": 5,
+            "intervalSeconds": 5,
+        }
+        assert not env.requests
+        prefix = BASE + "/" + data["runId"]
+        assert client.post(PREPARE).json()["data"]["runId"] == data["runId"]
+        assert client.post(prefix + "/items/9/execute").status_code == 404
+        env.config.write_text("invalid")
+        stream = events(client.post(prefix + "/items/7/execute"))
+        assert [e["type"] for e in stream] == [
+            "task_started",
+            "round_started",
+            "block",
+            "block",
+            "block",
+            "block",
+            "round_completed",
+            "task_completed",
+        ]
+        blocks = stream[2:6]
+        assert [b["blockIndex"] for b in blocks] == [1, 2, 3, 4]
+        assert [b["channel"] for b in blocks] == ["thinking", "thinking", "tool_calls", "content"]
+        assert blocks[0]["text"] == "开始" and blocks[2]["toolCall"] == TOOL
+        assert stream[-2]["thinking"].startswith("<think>")
+        assert stream[-2]["content"] == "答案：B"
+        assert stream[-2]["toolCalls"] == [TOOL]
+        assert stream[-2]["timing"]["tokensPerSecond"] == 30
+        assert client.post(prefix + "/items/7/execute").status_code == 409
+        assert client.get(BASE + "/latest/trace").status_code == 404
+        finished = client.post(prefix + "/finish").json()["data"]
+        assert finished["status"] == "STOPPED"
+        assert finished["summary"]["skipped"] == 1
+        assert client.post(prefix + "/finish").json()["data"] == finished
+        assert client.post(prefix + "/items/4/execute").status_code == 409
+        assert client.post(PREPARE).json()["data"]["stage"] == "config"
+        calls = env.calls.copy()
+        trace = client.get(BASE + "/latest/trace").json()["data"]
+        assert calls == env.calls
+        assert trace["runId"] == data["runId"]
+        assert trace["playback"] == {
+            "questionSeconds": 10,
+            "blockSeconds": 5,
+            "intervalSeconds": 5,
+        }
+        legacy_cfg = env.root / "logiqa2" / data["runId"] / "config.json"
+        saved_cfg = json.loads(legacy_cfg.read_bytes())
+        saved_cfg["playback"] = {"questionSeconds": 10, "blockSeconds": 5}
+        legacy_cfg.write_text(json.dumps(saved_cfg), encoding="utf-8")
+        assert client.get(BASE + "/latest/trace").json()["data"]["playback"] == {
+            "questionSeconds": 10,
+            "blockSeconds": 5,
+            "intervalSeconds": 5,
+        }
+        assert trace["benchmark"] == finished["benchmark"] == "logiqa2"
+        assert trace["items"][0]["options"] == data["items"][0]["options"] == ["甲", "乙"]
+        assert trace["model"]["preloadMs"] == data["model"]["preloadMs"]
+        assert env.calls.count("/api/generate") == 1
+        assert "gold_answer" not in json.dumps(trace)
+        assert trace["items"][1]["rounds"] == []
+        round_ = trace["items"][0]["rounds"][0]
+        assert round_["blocks"] == blocks
+        assert round_["rawResponse"]["data"].encode() == FIRST + env.tail
+        assert round_["request"] == json.loads(env.requests[0])
+        assert round_["usage"]["doneReason"] == "stop"
+
+    assert len(env.requests) == 1
+    assert not list(tmp_path.rglob("*.eval"))
+    example = Example(**env.items[0].model_dump(), target="B")
+    asyncio.run(run_direct(example.question, config, Ollama(URL), Recorder.new_run(tmp_path)))
+    log = evaluate(example, config, URL, tmp_path)
+    assert log.status == "success"
+    assert len(env.requests) == 3 and len(set(env.requests)) == 1
+    assert env.calls.count("/api/generate") == 1
+
+
+def test_only_registered_paths_are_routable(env):
+    with TestClient(env.app) as client:
+        paths = client.get("/openapi.json").json()["paths"]
+        assert set(paths) == {
+            PREPARE,
+            BASE + "/{runId}/items/{itemId}/execute",
+            BASE + "/{runId}/finish",
+            BASE + "/latest/trace",
+        }
+        assert set(env.app.state.services) == {"logiqa2"}
+        for prefix in [
+            "/api/v1/experiments",
+            "/engine/api/v1/experiments",
+            BASE.replace("logiqa2", "unknown"),
+        ]:
+            assert client.post(prefix + "/prepare").status_code == 404
+            assert client.get(prefix + "/latest/trace").status_code == 404
+        assert not env.calls and not env.root.exists()
+
+
+def test_experiment_store_and_recovery_are_scoped_to_the_benchmark(env):
+    other = ExperimentStore(env.root, "unregistered")
+    foreign = other.create({"playback": {}}, {}, {}, [])
+    with TestClient(env.app) as client:
+        assert client.get(BASE + "/latest/trace").status_code == 404
+        assert client.post(f"{BASE}/{foreign.run_id}/finish").status_code == 404
+        assert not (other.root / "latest.json").exists()
+        run_id = prepare(client)["runId"]
+        client.post(f"{BASE}/{run_id}/finish").raise_for_status()
+        other.finish(foreign)
+        assert other.latest_trace()["runId"] == foreign.run_id
+        assert client.get(BASE + "/latest/trace").json()["data"]["runId"] == run_id
+        assert not (env.root / "latest.json").exists()
+        pointer = json.loads((env.root / "logiqa2/latest.json").read_bytes())
+        assert pointer == {"benchmark": "logiqa2", "runId": run_id}
+
+
+def test_default_configuration_belongs_to_logiqa2(env):
+    app = create_app(None, Ollama(URL), "test", env.root)
+    service = app.state.services["logiqa2"]
+    assert service.path.parts[-3:] == ("configs", "logiqa2", "experiment.toml")
+    assert service.store.root == env.root / "logiqa2"
+
+
+@pytest.mark.parametrize("stage", ["config", "database", "dataset", "ollama", "model"])
+def test_failures_stop_preparation_and_do_not_expose_credentials(env, stage, monkeypatch):
+    def fail(*args):
+        if stage == "database":
+            raise psycopg.OperationalError("secret")
+        raise ValueError("缺少题目")
+
+    if stage == "config":
+        env.path.write_text(env.path.read_text().replace("[7, 4]", "[7, 7]"))
+    if stage in ("database", "dataset"):
+        monkeypatch.setattr("benchmark.benchmarks.logiqa2.adapter.load_items", fail)
+    if stage == "ollama":
+
+        async def offline(self):
+            raise httpx.ConnectError("offline")
+
+        monkeypatch.setattr(Ollama, "models", offline)
+    if stage == "model":
+        env.model = "other"
+    with TestClient(env.app) as client:
+        response = client.post(PREPARE)
+        assert response.status_code in (422, 503)
+        assert response.json()["data"]["stage"] == stage
+        assert "secret" not in response.text
+        assert "/api/generate" not in env.calls
+        assert not env.requests
+        assert not env.root.exists()
+        if stage in ("config", "database", "dataset"):
+            assert not env.calls
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(503, text="server unavailable"),
+        httpx.Response(200, content=b"not json"),
+        httpx.Response(200, json={"error": "insufficient memory"}),
+        httpx.Response(200, json={"model": "mock", "done": False}),
+        httpx.Response(200, json={"model": "mock", "done": True, "done_reason": "unload"}),
+        httpx.Response(200, json={"model": "other", "done": True}),
+    ],
+)
+def test_preload_failure_does_not_publish_an_experiment(env, response):
+    with TestClient(env.app) as client:
+        previous = prepare(client)["runId"]
+        client.post(f"{BASE}/{previous}/finish").raise_for_status()
+        env.preload = response
+        failed = client.post(PREPARE)
+        assert failed.status_code == 503
+        data = failed.json()["data"]
+        assert data["stage"] == "preload"
+        assert data["health"] == {
+            "database": "UP",
+            "dataset": "READY",
+            "ollama": "UP",
+            "model": "AVAILABLE",
+            "preload": "FAILED",
+        }
+        assert not env.requests and env.app.state.services["logiqa2"].active is None
+        assert list((env.root / "logiqa2").glob("*/manifest.json")) == [
+            env.root / "logiqa2" / previous / "manifest.json"
+        ]
+        assert client.get(BASE + "/latest/trace").json()["data"]["runId"] == previous
+        env.preload = httpx.Response(200, json={"model": "mock", "done": True, "response": ""})
+        assert prepare(client)["runId"] != previous
+
+
+def test_preload_timeout(env, monkeypatch):
+    async def timeout(self, name, timeout):
+        raise httpx.ReadTimeout("timeout")
+
+    monkeypatch.setattr(Ollama, "preload", timeout)
+    with TestClient(env.app) as client:
+        response = client.post(PREPARE)
+        assert response.status_code == 503
+        assert "超时" in response.json()["message"]
+        assert response.json()["data"]["stage"] == "preload"
+        assert not env.root.exists()
+
+
+def test_ready_waits_for_one_preload(env, monkeypatch):
+    async def check():
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def wait_for_load(self, name, timeout):
+            entered.set()
+            await release.wait()
+
+        monkeypatch.setattr(Ollama, "preload", wait_for_load)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=env.app), base_url="http://test"
+        ) as client:
+            preparing = asyncio.create_task(client.post(PREPARE))
+            await asyncio.wait_for(entered.wait(), timeout=3)
+            assert not preparing.done() and not env.root.exists()
+            assert env.app.state.services["logiqa2"].active is None
+            assert (await client.post(PREPARE)).status_code == 409
+            release.set()
+            result = await preparing
+            assert result.json()["data"]["status"] == "READY"
+            assert not env.requests
+
+    asyncio.run(check())
+
+
+def test_failed_response_preserves_bytes_without_flushing_tail(env):
+    env.tail = b"\xff"
+    with TestClient(env.app) as client:
+        run = prepare(client)
+        prefix = BASE + "/" + run["runId"]
+        stream = events(client.post(prefix + "/items/7/execute"))
+        assert [e["text"] for e in stream if e["type"] == "block"] == ["开始"]
+        assert stream[-1]["type"] == "error"
+        env.digest = "different"
+        assert events(client.post(prefix + "/items/4/execute"))[-1]["type"] == "error"
+        assert len(env.requests) == 1
+        data = client.post(prefix + "/finish").json()["data"]
+        assert data["status"] == "COMPLETED" and data["summary"]["failed"] == 2
+        old = client.get(BASE + "/latest/trace").json()["data"]
+        assert not old["items"][1]["rounds"]
+        raw = old["items"][0]["rounds"][0]["rawResponse"]
+        assert raw["encoding"] == "base64" and base64.b64decode(raw["data"]) == FIRST + b"\xff"
+        prepare(client)
+        assert client.get(BASE + "/latest/trace").json()["data"] == old
+
+
+def test_cors_and_validation(env):
+    with TestClient(env.app) as client:
+        res = client.post(PREPARE, headers={"Origin": "https://example.org"})
+        assert res.status_code == 403 and not env.calls
+        origin = "http://localhost:5173"
+        res = client.post(PREPARE, headers={"Origin": origin})
+        assert res.headers["access-control-allow-origin"] == origin
+        assert client.post(BASE + "/invalid/finish").status_code == 422
+
+
+def test_startup_recovers_abandoned_run(env):
+    service = env.app.state.services["logiqa2"]
+    data = asyncio.run(service.prepare())
+    run = service.active.run
+    task = service.store.load_task(run, 7)
+    task.status = "RUNNING"
+    service.store.save_task(run, task)
+    run.status = "RUNNING"
+    service.store.save_run(run)
+    folder = service.store.item_dir(run, 7) / "rounds" / "001"
+    folder.mkdir(parents=True)
+    (folder / "response.ndjson").write_bytes(FIRST)
+    store = ExperimentStore(env.root, "logiqa2")
+    store.recover()
+    trace = store.latest_trace()
+    assert trace["status"] == "INTERRUPTED" and trace["runId"] == data["runId"]
+    assert [t["status"] for t in trace["items"]] == ["FAILED", "SKIPPED"]
+    assert trace["items"][0]["rounds"][0]["rawResponse"]["data"].encode() == FIRST
+    (store.root / "latest.json").unlink()
+    store.recover()
+    assert store.latest_trace() == trace
+
+
+@pytest.mark.parametrize("action", ["disconnect", "finish", "complete"])
+def test_live_stream_stops_upstream_and_never_replays(env, action):
+    async def test():
+        env.pause = True
+        app = env.app
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            run = (await client.post(PREPARE)).json()["data"]
+            prefix = BASE + "/" + run["runId"]
+            path = prefix + "/items/7/execute"
+            disconnect = asyncio.Event()
+            first_block = asyncio.Event()
+            received = []
+
+            async def receive():
+                await disconnect.wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                body = message.get("body", b"")
+                if body.startswith(b"data: "):
+                    event = json.loads(body[6:])
+                    received.append(event)
+                    if event["type"] == "block":
+                        first_block.set()
+
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0", "spec_version": "2.4"},
+                "method": "POST",
+                "scheme": "http",
+                "path": path,
+                "query_string": b"",
+                "headers": [],
+                "http_version": "1.1",
+            }
+            stream = asyncio.create_task(app(scope, receive, send))
+            await asyncio.wait_for(first_block.wait(), timeout=3)
+            assert received[-1]["text"] == "开始" and not env.closed
+            assert (await client.post(prefix + "/items/4/execute")).status_code == 409
+            if action == "disconnect":
+                disconnect.set()
+            elif action == "finish":
+                await client.post(prefix + "/finish")
+            else:
+                env.release.set()
+            await asyncio.wait_for(stream, timeout=3)
+            assert env.closed
+            assert (await client.post(path)).status_code == 409
+            assert len(env.requests) == 1
+            if action == "complete":
+                assert received[-1]["type"] == "task_completed"
+                await client.post(prefix + "/items/4/execute")
+            if action == "finish":
+                assert received[-1]["type"] == "error"
+            await client.post(prefix + "/finish")
+            trace = (await client.get(BASE + "/latest/trace")).json()["data"]
+            item = trace["items"][0]
+            if action == "complete":
+                assert trace["status"] == "COMPLETED" and item["status"] == "SUCCEEDED"
+            else:
+                assert trace["status"] == "STOPPED" and item["status"] == "FAILED"
+                assert item["rounds"][0]["rawResponse"]["data"].encode() == FIRST
+                assert item["rounds"][0]["response"]["thinking"].endswith("还没结束")
+                assert item["rounds"][0]["timing"]["firstChunkMs"] is not None
+                assert len(item["rounds"][0]["blocks"]) == 1
+
+    asyncio.run(test())
+
+
+def test_timeout(env):
+    env.pause = True
+    with env.config.open("a") as file:
+        file.write("[runtime]\ntimeout_seconds=0.1\n")
+    with TestClient(env.app) as client:
+        prefix = BASE + "/" + prepare(client)["runId"]
+        stream = events(client.post(prefix + "/items/7/execute"))
+        assert stream[-1]["type"] == "error" and "超时" in stream[-1]["message"]
+        assert env.closed and len(env.requests) == 1
+
+
+def test_heartbeat_is_a_comment_and_does_not_end_stream():
+    async def check():
+        producer = SimpleNamespace(events=asyncio.Queue())
+        stream = stream_events(producer, heartbeat=0.01)
+        assert await anext(stream) == ": heartbeat\n\n"
+        producer.events.put_nowait({"type": "task_completed"})
+        assert await anext(stream) == 'data: {"type":"task_completed"}\n\n'
+        with pytest.raises(StopAsyncIteration):
+            await anext(stream)
+
+    asyncio.run(check())
+
+
+def test_immediate_finish_before_worker_start(env):
+    async def check():
+        service = env.app.state.services["logiqa2"]
+        run_id = (await service.prepare())["runId"]
+        execution = service.execute(run_id, 7)
+        finished = await service.finish(run_id)
+        assert finished["status"] == "STOPPED"
+        assert execution.worker.done() and not env.requests
+        item = service.store.latest_trace()["items"][0]
+        assert item["status"] == "FAILED" and not item["rounds"]
+
+    asyncio.run(check())
+
+
+def test_after_completion_and_frozen_prompt(env, monkeypatch):
+    with env.path.open("a") as file:
+        file.write('[response]\nmode="after_completion"\nchannels=["content"]\n')
+    with TestClient(env.app) as client:
+        prefix = BASE + "/" + prepare(client)["runId"]
+        monkeypatch.setattr(
+            "benchmark.benchmarks.logiqa2.context.load_templates", lambda *a: pytest.fail()
+        )
+        stream = events(client.post(prefix + "/items/7/execute"))
+        assert [e["channel"] for e in stream if e["type"] == "block"] == ["content"]
+        assert stream[-2]["thinking"].startswith("<think>")
+        assert stream[-2]["toolCalls"] == [TOOL]
