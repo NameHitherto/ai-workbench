@@ -1,1 +1,1 @@
-"""Local LogiQA2 experiments."""
+"""Local benchmark experiments."""

@@ -9,8 +9,8 @@ import httpx
 import psycopg
 from dotenv import load_dotenv
 
+from .benchmarks.logiqa2.repository import load_example
 from .config import ROOT, Experiment
-from .datasets.repository import load_example
 from .models.ollama.capabilities import thinking_values
 from .models.ollama.client import Ollama
 
@@ -23,10 +23,10 @@ async def models(client: Ollama) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="本地 LogiQA2 单题实验")
+    parser = argparse.ArgumentParser(description="本地 Benchmark 实验引擎")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("models", help="列出本地模型和可用思考档位")
-    run = commands.add_parser("run", help="运行单题实验")
+    run = commands.add_parser("run", help="运行 LogiQA2 单题实验")
     run.add_argument("--item-id", type=int, required=True)
     run.add_argument("--config", type=Path, default=ROOT / "configs/direct.toml")
     modes = run.add_mutually_exclusive_group()
@@ -51,15 +51,16 @@ def main() -> int:
         example = load_example(dsn, args.item_id)
         logs = ROOT / "logs"
         if args.dry_run or args.standalone:
-            from .agents.direct import run_direct
+            from .benchmarks.logiqa2.direct import run_direct
             from .tracing.console import Console
+            from .tracing.recorder import Recorder
 
             state, folder = asyncio.run(
                 run_direct(
                     example.question,
                     config,
                     client,
-                    logs,
+                    Recorder.new_run(logs),
                     dry_run=args.dry_run,
                     emit=Console() if args.standalone else None,
                 )

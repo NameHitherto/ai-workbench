@@ -4,11 +4,12 @@ from inspect_ai.log import transcript
 from inspect_ai.model import ChatMessageAssistant, ChatMessageSystem, ChatMessageUser, ModelOutput
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 
-from ..agents.direct import run_direct
+from ..benchmarks.logiqa2.direct import run_direct
+from ..benchmarks.logiqa2.items import Question
 from ..config import Experiment
-from ..datasets.logiqa2 import Question
 from ..models.ollama.client import Ollama
 from ..tracing.console import Console
+from ..tracing.recorder import Recorder
 
 
 @solver
@@ -28,7 +29,7 @@ def direct_solver(config: dict, url: str, log_dir: str) -> Solver:
             question,
             experiment,
             Ollama(url),
-            Path(log_dir),
+            Recorder.new_run(Path(log_dir)),
             emit=emit,
         )
         state.metadata["trace"] = str(folder)

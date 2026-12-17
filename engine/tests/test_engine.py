@@ -7,12 +7,13 @@ import pytest
 from inspect_ai.log import read_eval_log
 from pydantic import ValidationError
 
-from benchmark.agents.direct import run_direct
+from benchmark.benchmarks.logiqa2.direct import run_direct
+from benchmark.benchmarks.logiqa2.items import Example, Question
 from benchmark.config import Experiment, Model, Runtime
-from benchmark.datasets.logiqa2 import Example, Question
 from benchmark.evaluation.scorer import extract
 from benchmark.evaluation.task import evaluate
 from benchmark.models.ollama.client import Ollama
+from benchmark.tracing.recorder import Recorder
 
 URL = "http://127.0.0.1:11434"
 CONFIG = Experiment(model=Model(name="test", think=False))
@@ -75,7 +76,7 @@ def server(monkeypatch):
 def test_inspect_calls_same_graph_once_and_records_inputs(server, tmp_path):
     events = []
     state, path = asyncio.run(
-        run_direct(QUESTION, CONFIG, Ollama(URL), tmp_path, emit=events.append)
+        run_direct(QUESTION, CONFIG, Ollama(URL), Recorder.new_run(tmp_path), emit=events.append)
     )
     assert state["error"] is None
     assert [e["type"] for e in events if e["type"] != "node"] == ["thinking", "content"]
@@ -116,9 +117,13 @@ def test_inspect_calls_same_graph_once_and_records_inputs(server, tmp_path):
 def test_dry_run_is_offline_and_no_history(server, tmp_path):
     server.responses.clear()
     config = Experiment(model=Model(name="test"))
-    first, _ = asyncio.run(run_direct(QUESTION, config, Ollama(URL), tmp_path, dry_run=True))
+    first, _ = asyncio.run(
+        run_direct(QUESTION, config, Ollama(URL), Recorder.new_run(tmp_path), dry_run=True)
+    )
     other = QUESTION.model_copy(update={"context": "another", "language": "en"})
-    second, _ = asyncio.run(run_direct(other, config, Ollama(URL), tmp_path, dry_run=True))
+    second, _ = asyncio.run(
+        run_direct(other, config, Ollama(URL), Recorder.new_run(tmp_path), dry_run=True)
+    )
     assert not server.requests
     assert "think" not in first["request"]
     assert "材料" in first["messages"][1]["content"]
@@ -134,7 +139,7 @@ def test_dry_run_is_offline_and_no_history(server, tmp_path):
 def test_incomplete_response_is_never_scored_or_retried(server, tmp_path, tail):
     server.tail = tail
     config = Experiment(model=CONFIG.model, runtime=Runtime(timeout_seconds=0.2))
-    state, path = asyncio.run(run_direct(QUESTION, config, Ollama(URL), tmp_path))
+    state, path = asyncio.run(run_direct(QUESTION, config, Ollama(URL), Recorder.new_run(tmp_path)))
     assert state["error"]
     assert state["thinking"] == "思考"
     assert len(server.requests) == 1

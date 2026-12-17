@@ -7,7 +7,7 @@ from langgraph.config import get_stream_writer
 from langgraph.runtime import Runtime
 
 from ...models.ollama.client import Ollama
-from ...tracing.recorder import Recorder
+from ...tracing.recorder import Recorder, write_bytes
 from ..state import AgentState
 
 
@@ -23,7 +23,7 @@ def prepare_request(state: AgentState, runtime: Runtime[Run]) -> dict:
     request = runtime.context.client.prepare(model, state["messages"])
     runtime.context.request = request
     folder = runtime.context.recorder.path
-    (folder / "request.json").write_bytes(request.content)
+    write_bytes(folder / "request.json", request.content)
     return {"request": json.loads(request.content)}
 
 

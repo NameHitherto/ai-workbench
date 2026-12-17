@@ -5,8 +5,8 @@ from inspect_ai import eval as inspect_eval
 from inspect_ai.dataset import Sample
 from inspect_ai.log import EvalLog
 
+from ..benchmarks.logiqa2.items import Example
 from ..config import Experiment
-from ..datasets.logiqa2 import Example
 from .scorer import exact_choice
 from .solver import direct_solver
 

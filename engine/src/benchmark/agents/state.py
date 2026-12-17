@@ -1,11 +1,9 @@
 from typing import NotRequired, TypedDict
 
 from ..config import Experiment
-from ..datasets.logiqa2 import Question
 
 
 class AgentState(TypedDict):
-    sample: Question
     config: Experiment
     templates: NotRequired[dict[str, str]]
     messages: NotRequired[list[dict[str, str]]]

@@ -15,14 +15,17 @@ class Question(BaseModel):
     options: list[str] = Field(min_length=2, max_length=26)
 
 
-class Example(BaseModel):
+class Item(BaseModel):
     question: Question
-    target: str
     dataset_id: int
     split: str
     source_id: str
     content_hash: str
     content_sha256: str
+
+
+class Example(Item):
+    target: str
 
     def metadata(self) -> dict:
         return self.model_dump(exclude={"target", "question"})

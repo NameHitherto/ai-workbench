@@ -15,7 +15,7 @@ class Settings(BaseModel):
 
 class Agent(Settings):
     name: Literal["direct"] = "direct"
-    prompt: str = Field(default="logiqa2", pattern=r"^[a-zA-Z0-9_-]+$")
+    prompt: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]+$")
 
 
 class Model(Settings):

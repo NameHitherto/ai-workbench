@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from benchmark.datasets.repository import load_example
+from benchmark.benchmarks.logiqa2.repository import load_example
 
 
 def test_load_only_ready_items_in_read_only_transaction(monkeypatch):

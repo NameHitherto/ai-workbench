@@ -1,7 +1,7 @@
 import psycopg
 from psycopg.rows import dict_row
 
-from .logiqa2 import Example, Question
+from .items import Example, Question
 
 
 def load_example(dsn: str, item_id: int) -> Example:
