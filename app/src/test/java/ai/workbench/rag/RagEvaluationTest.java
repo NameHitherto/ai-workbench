@@ -63,7 +63,7 @@ import static org.mockito.Mockito.doAnswer;
  * <pre>RUN_RAG_EVAL=true REDIS_DATABASE=1 ./gradlew :app:ragEvaluation --no-daemon</pre>
  *
  * <p>双保险：rag-eval 标签（普通 :app:test 排除）+ RUN_RAG_EVAL 环境变量。
- * 环境使用独立可销毁的 PostgreSQL 逻辑库 interview_guide_rag_eval，不触碰开发库。
+ * 环境使用独立可销毁的 PostgreSQL 逻辑库 ai_workbench_rag_eval，不触碰开发库。
  */
 @Import(RagEvaluationTest.ExperimentConfiguration.class)
 @Tag("rag-eval")
@@ -72,7 +72,7 @@ import static org.mockito.Mockito.doAnswer;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class RagEvaluationTest {
 
-  private static final String EVAL_DB = "interview_guide_rag_eval";
+  private static final String EVAL_DB = "ai_workbench_rag_eval";
   private static final String DATASET = System.getenv().getOrDefault("RAG_EVAL_DATASET_FILE",
       RagEvalDataset.resourceName(System.getenv().getOrDefault("RAG_EVAL_DATASET", "v1")));
   private static final String REPORT_DIR =

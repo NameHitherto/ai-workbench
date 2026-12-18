@@ -25,7 +25,7 @@ import static org.mockito.Mockito.when;
 class RagEvalIsolationTest {
   static Map<String, String> environment() {
     return new HashMap<>(Map.of("POSTGRES_HOST", "localhost", "POSTGRES_PORT", "15432",
-        "POSTGRES_DB", "interview_guide", "REDIS_HOST", "127.0.0.1", "REDIS_PORT", "16379", "REDIS_DATABASE", "1"));
+        "POSTGRES_DB", "ai_workbench", "REDIS_HOST", "127.0.0.1", "REDIS_PORT", "16379", "REDIS_DATABASE", "1"));
   }
 
   @Test
@@ -34,14 +34,14 @@ class RagEvalIsolationTest {
     var env = environment();
     env.put("POSTGRES_PASSWORD", "synthetic-secret");
     var target = RagEvalIsolation.target(env);
-    assertThat(target.databaseUrl(RagEvalIsolation.DATABASE)).isEqualTo("jdbc:postgresql://127.0.0.1:15432/interview_guide_rag_eval");
+    assertThat(target.databaseUrl(RagEvalIsolation.DATABASE)).isEqualTo("jdbc:postgresql://127.0.0.1:15432/ai_workbench_rag_eval");
     assertThat(target.snapshot().toString()).doesNotContain("synthetic-secret");
   }
 
   @ParameterizedTest
   @CsvSource({"REDIS_DATABASE,0", "REDIS_DATABASE,00", "REDIS_DATABASE,-1", "REDIS_DATABASE,16",
       "REDIS_DATABASE,1.0", "POSTGRES_PORT,5432", "REDIS_PORT,6379", "POSTGRES_HOST,remote.example.com",
-      "POSTGRES_DB,interview_guide_rag_eval", "POSTGRES_DB,postgres", "POSTGRES_DB,db?sslmode=disable", "POSTGRES_PORT,9999999999999999"})
+      "POSTGRES_DB,ai_workbench_rag_eval", "POSTGRES_DB,postgres", "POSTGRES_DB,db?sslmode=disable", "POSTGRES_PORT,9999999999999999"})
   @DisplayName("拒绝默认端口、共享库、非规范 Redis 编号和 JDBC 参数注入")
   void invalidTarget(String key, String value) {
     var env = environment();
@@ -86,9 +86,9 @@ class RagEvalIsolationTest {
     assertThatThrownBy(isolated::recreate).isInstanceOf(IllegalStateException.class);
     isolated.close();
     var ordered = inOrder(ddl, connection);
-    ordered.verify(ddl).execute("DROP DATABASE IF EXISTS interview_guide_rag_eval");
-    ordered.verify(ddl).execute("CREATE DATABASE interview_guide_rag_eval");
-    ordered.verify(ddl).execute("DROP DATABASE IF EXISTS interview_guide_rag_eval WITH (FORCE)");
+    ordered.verify(ddl).execute("DROP DATABASE IF EXISTS ai_workbench_rag_eval");
+    ordered.verify(ddl).execute("CREATE DATABASE ai_workbench_rag_eval");
+    ordered.verify(ddl).execute("DROP DATABASE IF EXISTS ai_workbench_rag_eval WITH (FORCE)");
     ordered.verify(connection).close();
   }
 
@@ -104,7 +104,7 @@ class RagEvalIsolationTest {
     connection = connection(true);
     isolated = RagEvalIsolation.acquire(connection);
     isolated.recreate();
-    when(connection.createStatement().execute("DROP DATABASE IF EXISTS interview_guide_rag_eval WITH (FORCE)"))
+    when(connection.createStatement().execute("DROP DATABASE IF EXISTS ai_workbench_rag_eval WITH (FORCE)"))
         .thenThrow(new SQLException("synthetic cleanup"));
     assertThatThrownBy(isolated::close).isInstanceOf(SQLException.class);
     verify(connection).close();

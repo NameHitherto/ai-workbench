@@ -8,7 +8,7 @@ import java.util.Set;
 
 /** 仅供真实评测：在任何 DROP 之前取得同一 PostgreSQL 实例上的会话锁。 */
 public final class RagEvalIsolation implements AutoCloseable {
-  public static final String DATABASE = "interview_guide_rag_eval";
+  public static final String DATABASE = "ai_workbench_rag_eval";
   private static final long LOCK_KEY = 0x5241474556414cL;
   private final Connection admin;
   private boolean created;
@@ -39,7 +39,7 @@ public final class RagEvalIsolation implements AutoCloseable {
     if (port == 5432 || redisPort == 6379) {
       throw new IllegalArgumentException("真实评测必须使用独立端口，禁止默认 5432/6379");
     }
-    String source = env.getOrDefault("POSTGRES_DB", "interview_guide");
+    String source = env.getOrDefault("POSTGRES_DB", "ai_workbench");
     if (!source.matches("[a-z][a-z0-9_]{0,62}")
         || Set.of(DATABASE, "postgres", "template0", "template1").contains(source)) {
       throw new IllegalArgumentException("源库必须与评测库、管理库分离，且名称合法");

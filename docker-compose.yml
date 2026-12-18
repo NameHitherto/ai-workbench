@@ -1,3 +1,5 @@
+name: ai-workbench
+
 services:
   # =========================================
   # 1. PostgreSQL 数据库服务
@@ -13,11 +15,11 @@ services:
   postgres:
     # 使用带有 pgvector 插件的 PostgreSQL 16 镜像
     image: pgvector/pgvector:pg16
-    container_name: interview-postgres
+    container_name: ai-workbench-postgres
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
-      POSTGRES_DB: interview_guide
+      POSTGRES_DB: ${POSTGRES_DB:-ai_workbench}
     volumes:
       # 数据持久化：确保容器重启或删除后，数据库数据不丢失
       - postgres_data:/var/lib/postgresql/data
@@ -46,7 +48,7 @@ services:
   # =========================================
   redis:
     image: redis:7
-    container_name: interview-redis
+    container_name: ai-workbench-redis
     ports:
       - "6379:6379"
     volumes:
@@ -71,7 +73,7 @@ services:
   # =========================================
   rustfs:
     image: rustfs/rustfs:1.0.0-rc.6
-    container_name: interview-rustfs
+    container_name: ai-workbench-rustfs
     command: ["/data"]
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
@@ -102,7 +104,7 @@ services:
     build:
       context: .
       dockerfile: app/Dockerfile
-    container_name: interview-app
+    container_name: ai-workbench-app
     # 依赖管理：确保基础设施准备好后再启动后端
     depends_on:
       postgres:
@@ -116,7 +118,7 @@ services:
       # 使用服务名 'postgres' 作为主机名，Docker 内部 DNS 会自动解析
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: interview_guide
+      POSTGRES_DB: ${POSTGRES_DB:-ai_workbench}
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
       
@@ -129,7 +131,7 @@ services:
       APP_STORAGE_ENDPOINT: http://rustfs:9000
       APP_STORAGE_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
       APP_STORAGE_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
-      APP_STORAGE_BUCKET: ${APP_STORAGE_BUCKET:-interview-guide}
+      APP_STORAGE_BUCKET: ${APP_STORAGE_BUCKET:-ai-workbench}
       APP_STORAGE_REGION: ${APP_STORAGE_REGION:-us-east-1}
       # 后端启动时检查并创建存储桶，不再依赖额外的初始化镜像。
       APP_STORAGE_AUTO_CREATE_BUCKET: "true"
@@ -167,7 +169,7 @@ services:
   # =========================================
   frontend:
     build: ./frontend
-    container_name: interview-frontend
+    container_name: ai-workbench-frontend
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
