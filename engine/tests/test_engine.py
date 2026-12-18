@@ -7,8 +7,8 @@ import pytest
 from inspect_ai.log import read_eval_log
 from pydantic import ValidationError
 
-from benchmark.benchmarks.logiqa2.direct import run_direct
-from benchmark.benchmarks.logiqa2.items import Example, Question
+from benchmark.adapters.logiqa2.direct import run_direct
+from benchmark.adapters.logiqa2.items import Example, Question
 from benchmark.config import Experiment, Model, Runtime
 from benchmark.evaluation.scorer import extract
 from benchmark.evaluation.task import evaluate

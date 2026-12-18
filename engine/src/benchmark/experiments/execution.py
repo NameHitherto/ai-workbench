@@ -3,7 +3,7 @@ import json
 import logging
 from time import perf_counter
 
-from ..benchmarks.base import PreparedGroup
+from ..adapters.base import PreparedGroup
 from ..models.ollama.client import Ollama
 from ..responses.events import ResponseBlock, normalize
 from ..responses.pipeline import ResponsePipeline

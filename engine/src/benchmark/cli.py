@@ -9,7 +9,7 @@ import httpx
 import psycopg
 from dotenv import load_dotenv
 
-from .benchmarks.logiqa2.repository import load_example
+from .adapters.logiqa2.repository import load_example
 from .config import ROOT, Experiment
 from .models.ollama.capabilities import thinking_values
 from .models.ollama.client import Ollama
@@ -64,7 +64,7 @@ def main() -> int:
         example = load_example(dsn, args.item_id)
         logs = ROOT / "logs"
         if args.dry_run or args.standalone:
-            from .benchmarks.logiqa2.direct import run_direct
+            from .adapters.logiqa2.direct import run_direct
             from .tracing.console import Console
             from .tracing.recorder import Recorder
 

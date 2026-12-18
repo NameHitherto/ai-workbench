@@ -7,9 +7,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from ..benchmarks.base import BenchmarkAdapter
-from ..benchmarks.logiqa2.adapter import LogiQA2Adapter
-from ..benchmarks.logiqa2.items import LogiQA2Snapshot
+from ..adapters.base import BenchmarkAdapter
+from ..adapters.logiqa2.adapter import LogiQA2Adapter
+from ..adapters.logiqa2.items import LogiQA2Snapshot
 from ..config import ROOT
 from ..experiments.service import ExperimentService
 from ..experiments.state import ExperimentError

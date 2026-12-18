@@ -7,7 +7,7 @@ import httpx
 import psycopg
 from pydantic import ValidationError
 
-from ..benchmarks.base import BenchmarkAdapter, PreparedGroup
+from ..adapters.base import BenchmarkAdapter, PreparedGroup
 from ..models.ollama.client import Ollama
 from .config import ExperimentSettings
 from .execution import Execution

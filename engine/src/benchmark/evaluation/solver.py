@@ -4,8 +4,8 @@ from inspect_ai.log import transcript
 from inspect_ai.model import ChatMessageAssistant, ChatMessageSystem, ChatMessageUser, ModelOutput
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 
-from ..benchmarks.logiqa2.direct import run_direct
-from ..benchmarks.logiqa2.items import Question
+from ..adapters.logiqa2.direct import run_direct
+from ..adapters.logiqa2.items import Question
 from ..config import Experiment
 from ..models.ollama.client import Ollama
 from ..tracing.console import Console

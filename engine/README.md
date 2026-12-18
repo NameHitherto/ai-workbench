@@ -10,9 +10,9 @@
 
 ## 基准适配
 
-[LogiQA2 适配器](src/benchmark/benchmarks/logiqa2/adapter.py) 负责只读加载题组、冻结提示词和选择推理图。HTTP、CLI、Inspect 共用同一个 [LangGraph 图](src/benchmark/benchmarks/logiqa2/direct.py)。引擎统一负责预加载、实验生命周期、流式分块和轨迹存储。
+[LogiQA2 适配器](src/benchmark/adapters/logiqa2/adapter.py) 负责只读加载题组、冻结提示词和选择推理图。HTTP、CLI、Inspect 共用同一个 [LangGraph 图](src/benchmark/adapters/logiqa2/direct.py)。引擎统一负责预加载、实验生命周期、流式分块和轨迹存储。
 
-接入新基准时实现[适配器与题组协议](src/benchmark/benchmarks/base.py)，提供自己的题目结构、读取逻辑、提示词和推理策略。在 [API 入口](src/benchmark/api/app.py) 注册适配器和两种题目响应类型，按基准标识配置 `configs/<基准>/experiment.toml`。只有注册过的基准会生成路由和 OpenAPI 文档。数据库中的 `dataset_id` 表示该基准下的一份数据集。
+接入新基准时实现[适配器与题组协议](src/benchmark/adapters/base.py)，提供自己的题目结构、读取逻辑、提示词和推理策略。在 [API 入口](src/benchmark/api/app.py) 注册适配器和两种题目响应类型，按基准标识配置 `configs/<基准>/experiment.toml`。只有注册过的基准会生成路由和 OpenAPI 文档。数据库中的 `dataset_id` 表示该基准下的一份数据集。
 
 ## 运行环境
 
@@ -30,7 +30,7 @@
 
 ## 题库契约
 
-面试平台负责导入和维护题库。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/benchmark/benchmarks/logiqa2/repository.py)。
+面试平台负责导入和维护题库。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/benchmark/adapters/logiqa2/repository.py)。
 
 - `--item-id` 对应 `public.benchmark_item.id`。通过 `dataset_id` 关联 `public.benchmark_dataset.id`。
 - 数据集须满足 `benchmark_code = 'LOGIQA2'`、`status = 'READY'` 且 `content_sha256 IS NOT NULL`。

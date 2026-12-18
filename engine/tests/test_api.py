@@ -8,10 +8,10 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from benchmark.adapters.logiqa2.direct import run_direct
+from benchmark.adapters.logiqa2.items import Example, Item, Question
 from benchmark.api.app import create_app
 from benchmark.api.streaming import stream_events
-from benchmark.benchmarks.logiqa2.direct import run_direct
-from benchmark.benchmarks.logiqa2.items import Example, Item, Question
 from benchmark.config import Experiment
 from benchmark.evaluation.task import evaluate
 from benchmark.experiments.storage import ExperimentStore
@@ -131,7 +131,7 @@ def env(tmp_path, monkeypatch):
             }[path],
         )
 
-    monkeypatch.setattr("benchmark.benchmarks.logiqa2.adapter.load_items", load_items)
+    monkeypatch.setattr("benchmark.adapters.logiqa2.adapter.load_items", load_items)
     monkeypatch.setattr(
         Ollama,
         "_client",
@@ -298,7 +298,7 @@ def test_failures_stop_preparation_and_do_not_expose_credentials(env, stage, mon
     if stage == "config":
         env.path.write_text(env.path.read_text().replace("[7, 4]", "[7, 7]"))
     if stage in ("database", "dataset"):
-        monkeypatch.setattr("benchmark.benchmarks.logiqa2.adapter.load_items", fail)
+        monkeypatch.setattr("benchmark.adapters.logiqa2.adapter.load_items", fail)
     if stage == "ollama":
 
         async def offline(self):
@@ -562,7 +562,7 @@ def test_after_completion_and_frozen_prompt(env, monkeypatch):
     with TestClient(env.app) as client:
         prefix = BASE + "/" + prepare(client)["runId"]
         monkeypatch.setattr(
-            "benchmark.benchmarks.logiqa2.context.load_templates", lambda *a: pytest.fail()
+            "benchmark.adapters.logiqa2.context.load_templates", lambda *a: pytest.fail()
         )
         stream = events(client.post(prefix + "/items/7/execute"))
         assert [e["channel"] for e in stream if e["type"] == "block"] == ["content"]
