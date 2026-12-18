@@ -55,6 +55,8 @@ uv run inspect view --host 127.0.0.1 --port 7575
 ```sql
 CREATE ROLE benchmark_reader LOGIN;
 \password benchmark_reader
+ALTER ROLE benchmark_reader SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE ai_workbench TO benchmark_reader;
 GRANT USAGE ON SCHEMA public TO benchmark_reader;
 GRANT SELECT (id, task, language, split, content_sha256, benchmark_code, status)
   ON public.benchmark_dataset TO benchmark_reader;

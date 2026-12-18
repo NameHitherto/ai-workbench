@@ -1,5 +1,4 @@
-# AI Workbench Configuration
-# 智能AI面试官平台配置
+# AI Workbench 应用配置
 
 logging:
   charset:
