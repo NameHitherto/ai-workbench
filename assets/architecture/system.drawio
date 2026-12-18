@@ -1,0 +1,215 @@
+<mxfile host="app.diagrams.net"><diagram name="InterviewGuide" id="system"><mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1440" pageHeight="874" background="#ffffff">
+<root>
+<mxCell id="0"/>
+<mxCell id="1" parent="0"/>
+<mxCell id="ui" value="Frontend (React 18 + TypeScript + Vite)" style="fillColor=#dae8fc;strokeColor=#6c8ebf;fontFamily=Arial;fontColor=#181818;fontSize=20;align=center;verticalAlign=middle;whiteSpace=wrap;shape=swimlane;startSize=40;swimlaneFillColor=#ffffff;rounded=1;arcSize=12;fontStyle=1;horizontal=1;" vertex="1" parent="1">
+<mxGeometry x="20" y="18" width="1400" height="132" as="geometry"/>
+</mxCell>
+<mxCell id="resume" value="简历" style="fillColor=none;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#666666;" vertex="1" parent="ui">
+<mxGeometry x="18" y="43" width="120" height="28" as="geometry"/>
+</mxCell>
+<mxCell id="resume0" value="简历管理" style="fillColor=#ffe6cc;strokeColor=#d79b00;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="18" y="72" width="120" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="interview" value="面试" style="fillColor=none;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#666666;" vertex="1" parent="ui">
+<mxGeometry x="156" y="43" width="490" height="28" as="geometry"/>
+</mxCell>
+<mxCell id="interview0" value="面试中心" style="fillColor=#f8cecc;strokeColor=#b85450;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="156" y="72" width="116.5" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="interview1" value="文字 / 语音" style="fillColor=#f8cecc;strokeColor=#b85450;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="280.5" y="72" width="116.5" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="interview2" value="面试记录" style="fillColor=#f8cecc;strokeColor=#b85450;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="405" y="72" width="116.5" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="interview3" value="面试日程" style="fillColor=#f8cecc;strokeColor=#b85450;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="529.5" y="72" width="116.5" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="kb" value="知识库" style="fillColor=none;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#666666;" vertex="1" parent="ui">
+<mxGeometry x="664" y="43" width="380" height="28" as="geometry"/>
+</mxCell>
+<mxCell id="kb0" value="知识库管理" style="fillColor=#e1d5e7;strokeColor=#9673a6;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="664" y="72" width="121.33333333333333" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="kb1" value="知识库面试" style="fillColor=#e1d5e7;strokeColor=#9673a6;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="793.3333333333333" y="72" width="121.33333333333333" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="kb2" value="问答助手" style="fillColor=#e1d5e7;strokeColor=#9673a6;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="922.6666666666666" y="72" width="121.33333333333333" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="settings" value="系统" style="fillColor=none;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#666666;" vertex="1" parent="ui">
+<mxGeometry x="1062" y="43" width="126" height="28" as="geometry"/>
+</mxCell>
+<mxCell id="settings0" value="系统设置" style="fillColor=#f9f7ed;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="1062" y="72" width="126" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="bench" value="基准" style="fillColor=none;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#666666;" vertex="1" parent="ui">
+<mxGeometry x="1206" y="43" width="176" height="28" as="geometry"/>
+</mxCell>
+<mxCell id="bench0" value="LogiQA 2.0" style="fillColor=#fff2cc;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ui">
+<mxGeometry x="1206" y="72" width="176" height="44" as="geometry"/>
+</mxCell>
+<mxCell id="java" value="Backend (Spring Boot 4.1 + Java 25)" style="fillColor=#d5e8d4;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=20;align=center;verticalAlign=middle;whiteSpace=wrap;shape=swimlane;startSize=40;swimlaneFillColor=#ffffff;rounded=1;arcSize=12;fontStyle=1;horizontal=1;" vertex="1" parent="1">
+<mxGeometry x="20" y="226" width="966" height="410" as="geometry"/>
+</mxCell>
+<mxCell id="api" value="REST Controllers + WebSocket Handler" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="java">
+<mxGeometry x="16" y="54" width="934" height="36" as="geometry"/>
+</mxCell>
+<mxCell id="java-100-0" value="Resume&#xa;简历分析" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="java">
+<mxGeometry x="16" y="100" width="126.57142857142857" height="52" as="geometry"/>
+</mxCell>
+<mxCell id="java-100-1" value="Interview&#xa;模拟面试" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="java">
+<mxGeometry x="150.57142857142856" y="100" width="126.57142857142857" height="52" as="geometry"/>
+</mxCell>
+<mxCell id="java-100-2" value="Voice&#xa;语音面试" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="java">
+<mxGeometry x="285.1428571428571" y="100" width="126.57142857142857" height="52" as="geometry"/>
+</mxCell>
+<mxCell id="java-100-3" value="Schedule&#xa;面试日程" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="java">
+<mxGeometry x="419.71428571428567" y="100" width="126.57142857142857" height="52" as="geometry"/>
+</mxCell>
+<mxCell id="java-100-4" value="Knowledge&#xa;知识库与题库" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="java">
+<mxGeometry x="554.2857142857142" y="100" width="126.57142857142857" height="52" as="geometry"/>
+</mxCell>
+<mxCell id="java-100-5" value="RAG Chat&#xa;检索问答" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="java">
+<mxGeometry x="688.8571428571428" y="100" width="126.57142857142857" height="52" as="geometry"/>
+</mxCell>
+<mxCell id="java-100-6" value="Benchmark&#xa;基准题库" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="java">
+<mxGeometry x="823.4285714285713" y="100" width="126.57142857142857" height="52" as="geometry"/>
+</mxCell>
+<mxCell id="ai" value="AI Capabilities" style="fillColor=#fff2cc;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;shape=swimlane;startSize=30;swimlaneFillColor=#ffffff;rounded=1;arcSize=12;fontStyle=1;horizontal=1;" vertex="1" parent="java">
+<mxGeometry x="16" y="164" width="934" height="78" as="geometry"/>
+</mxCell>
+<mxCell id="ai-37-0" value="InterviewSkillService · 出题" style="fillColor=#ffffff;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ai">
+<mxGeometry x="10" y="37" width="298" height="33" as="geometry"/>
+</mxCell>
+<mxCell id="ai-37-1" value="UnifiedEvaluationService · 统一评估" style="fillColor=#ffffff;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ai">
+<mxGeometry x="318" y="37" width="298" height="33" as="geometry"/>
+</mxCell>
+<mxCell id="ai-37-2" value="StructuredOutputInvoker · 结构化输出" style="fillColor=#ffffff;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="ai">
+<mxGeometry x="626" y="37" width="298" height="33" as="geometry"/>
+</mxCell>
+<mxCell id="async" value="Async Task Workers (Redis Stream + Virtual Threads)" style="fillColor=#f9f7ed;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;shape=swimlane;startSize=30;swimlaneFillColor=#ffffff;rounded=1;arcSize=12;fontStyle=1;horizontal=1;" vertex="1" parent="java">
+<mxGeometry x="16" y="254" width="934" height="98" as="geometry"/>
+</mxCell>
+<mxCell id="async-40-0" value="简历分析" style="fillColor=#ffffff;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="async">
+<mxGeometry x="10" y="40" width="174" height="46" as="geometry"/>
+</mxCell>
+<mxCell id="async-40-1" value="面试评估" style="fillColor=#ffffff;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="async">
+<mxGeometry x="195" y="40" width="174" height="46" as="geometry"/>
+</mxCell>
+<mxCell id="async-40-2" value="文档向量化" style="fillColor=#ffffff;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="async">
+<mxGeometry x="380" y="40" width="174" height="46" as="geometry"/>
+</mxCell>
+<mxCell id="async-40-3" value="知识库出题" style="fillColor=#ffffff;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="async">
+<mxGeometry x="565" y="40" width="174" height="46" as="geometry"/>
+</mxCell>
+<mxCell id="async-40-4" value="基准题库导入" style="fillColor=#ffffff;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="async">
+<mxGeometry x="750" y="40" width="174" height="46" as="geometry"/>
+</mxCell>
+<mxCell id="registry" value="Spring AI 2.0 + LlmProviderRegistry  ·  聊天与向量模型管理" style="fillColor=#fff2cc;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;fontStyle=1;" vertex="1" parent="java">
+<mxGeometry x="16" y="362" width="934" height="36" as="geometry"/>
+</mxCell>
+<mxCell id="engine" value="Benchmark Engine (Python 3.12)" style="fillColor=#fff2cc;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=20;align=center;verticalAlign=middle;whiteSpace=wrap;shape=swimlane;startSize=40;swimlaneFillColor=#ffffff;rounded=1;arcSize=12;fontStyle=1;horizontal=1;" vertex="1" parent="1">
+<mxGeometry x="1022" y="226" width="398" height="410" as="geometry"/>
+</mxCell>
+<mxCell id="engine-54-0" value="题组实验 API" style="fillColor=#ffffff;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="engine">
+<mxGeometry x="16" y="54" width="178" height="42" as="geometry"/>
+</mxCell>
+<mxCell id="engine-54-1" value="单题 CLI" style="fillColor=#ffffff;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="engine">
+<mxGeometry x="204" y="54" width="178" height="42" as="geometry"/>
+</mxCell>
+<mxCell id="adapter" value="LogiQA 2.0 Adapter  ·  题组与提示词" style="fillColor=#ffffff;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="engine">
+<mxGeometry x="16" y="108" width="366" height="42" as="geometry"/>
+</mxCell>
+<mxCell id="inference" value="LangGraph" style="fillColor=#d5e8d4;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;shape=swimlane;startSize=30;swimlaneFillColor=#ffffff;rounded=1;arcSize=12;fontStyle=1;horizontal=1;" vertex="1" parent="engine">
+<mxGeometry x="16" y="164" width="366" height="78" as="geometry"/>
+</mxCell>
+<mxCell id="ollama" value="本机 Ollama  ·  流式推理" style="fillColor=#ffffff;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="inference">
+<mxGeometry x="10" y="37" width="346" height="33" as="geometry"/>
+</mxCell>
+<mxCell id="logs" value="实验记录与复盘" style="fillColor=#f9f7ed;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;shape=swimlane;startSize=30;swimlaneFillColor=#ffffff;rounded=1;arcSize=12;fontStyle=1;horizontal=1;" vertex="1" parent="engine">
+<mxGeometry x="16" y="254" width="366" height="98" as="geometry"/>
+</mxCell>
+<mxCell id="logs-40-0" value="题组运行轨迹&#xa;SSE 事件与日志" style="fillColor=#ffffff;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="logs">
+<mxGeometry x="10" y="40" width="168" height="46" as="geometry"/>
+</mxCell>
+<mxCell id="logs-40-1" value="单题评分&#xa;Inspect AI" style="fillColor=#ffffff;strokeColor=#666666;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="logs">
+<mxGeometry x="188" y="40" width="168" height="46" as="geometry"/>
+</mxCell>
+<mxCell id="store" value="本地文件  ·  实验轨迹与 Inspect 记录" style="fillColor=#fff2cc;strokeColor=#d6b656;fontFamily=Arial;fontColor=#181818;fontSize=16;align=center;verticalAlign=middle;whiteSpace=wrap;fontStyle=1;" vertex="1" parent="engine">
+<mxGeometry x="16" y="362" width="366" height="36" as="geometry"/>
+</mxCell>
+<mxCell id="services" value="AI 服务" style="fillColor=#e1d5e7;strokeColor=#9673a6;fontFamily=Arial;fontColor=#181818;fontSize=20;align=center;verticalAlign=middle;whiteSpace=wrap;shape=swimlane;startSize=40;swimlaneFillColor=#ffffff;rounded=1;arcSize=12;fontStyle=1;horizontal=1;" vertex="1" parent="1">
+<mxGeometry x="20" y="726" width="450" height="130" as="geometry"/>
+</mxCell>
+<mxCell id="services-48-0" value="聊天与向量  ·  百炼、GLM 等模型服务" style="fillColor=#ffffff;strokeColor=#9673a6;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="services">
+<mxGeometry x="12" y="48" width="426" height="32" as="geometry"/>
+</mxCell>
+<mxCell id="services-voice" value="语音  ·  百炼 ASR / 百炼或 DeepSeek TTS" style="fillColor=#ffffff;strokeColor=#9673a6;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;arcSize=14;" vertex="1" parent="services">
+<mxGeometry x="12" y="88" width="426" height="32" as="geometry"/>
+</mxCell>
+<mxCell id="redis" value="Redis&#xa;缓存与 Stream" style="fillColor=#d5e8d4;strokeColor=#82b366;fontFamily=Arial;fontColor=#181818;fontSize=17;align=center;verticalAlign=middle;whiteSpace=wrap;shape=cylinder;size=0.17;spacingTop=14;" vertex="1" parent="1">
+<mxGeometry x="516" y="726" width="186" height="130" as="geometry"/>
+</mxCell>
+<mxCell id="rustfs" value="RustFS (S3)&#xa;对象存储" style="fillColor=#dae8fc;strokeColor=#6c8ebf;fontFamily=Arial;fontColor=#181818;fontSize=17;align=center;verticalAlign=middle;whiteSpace=wrap;shape=cylinder;size=0.17;spacingTop=14;" vertex="1" parent="1">
+<mxGeometry x="756" y="726" width="186" height="130" as="geometry"/>
+</mxCell>
+<mxCell id="pg" value="PostgreSQL + pgvector&#xa;业务数据、向量与基准题库" style="fillColor=#f8cecc;strokeColor=#b85450;fontFamily=Arial;fontColor=#181818;fontSize=17;align=center;verticalAlign=middle;whiteSpace=wrap;shape=cylinder;size=0.17;spacingTop=14;" vertex="1" parent="1">
+<mxGeometry x="1080" y="726" width="282" height="130" as="geometry"/>
+</mxCell>
+<mxCell id="web" edge="1" parent="1" source="ui" target="java" style="edgeStyle=none;rounded=0;strokeWidth=1.6;strokeColor=#242424;endArrow=classic;endSize=8;exitX=0.345;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;startArrow=classic;startSize=8;strokeWidth=2;">
+<mxGeometry relative="1" as="geometry">
+</mxGeometry>
+</mxCell>
+<mxCell id="http" value="/api  ·  HTTP / SSE　　/ws  ·  WebSocket" style="fillColor=#ffffff;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#414141;" vertex="1" parent="1">
+<mxGeometry x="332" y="174" width="342" height="26" as="geometry"/>
+</mxCell>
+<mxCell id="engine-web" edge="1" parent="1" source="ui" target="engine" style="edgeStyle=none;rounded=0;strokeWidth=1.6;strokeColor=#242424;endArrow=classic;endSize=8;exitX=0.8578571428571429;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;startArrow=classic;startSize=8;strokeWidth=2;">
+<mxGeometry relative="1" as="geometry">
+</mxGeometry>
+</mxCell>
+<mxCell id="sse" value="/engine/  ·  HTTP / SSE" style="fillColor=#ffffff;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#414141;" vertex="1" parent="1">
+<mxGeometry x="1110" y="174" width="222" height="26" as="geometry"/>
+</mxCell>
+<mxCell id="to-services" edge="1" parent="1" source="java" target="services" style="edgeStyle=none;rounded=0;strokeWidth=1.6;strokeColor=#242424;endArrow=classic;endSize=8;exitX=0.2329192546583851;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;dashed=1;">
+<mxGeometry relative="1" as="geometry">
+</mxGeometry>
+</mxCell>
+<mxCell id="label-services" value="HTTP / WebSocket" style="fillColor=#ffffff;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#414141;" vertex="1" parent="1">
+<mxGeometry x="154" y="668" width="182" height="26" as="geometry"/>
+</mxCell>
+<mxCell id="to-redis" edge="1" parent="1" source="java" target="redis" style="edgeStyle=none;rounded=0;strokeWidth=1.6;strokeColor=#242424;endArrow=classic;endSize=8;exitX=0.6097308488612836;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+<mxGeometry relative="1" as="geometry">
+</mxGeometry>
+</mxCell>
+<mxCell id="label-redis" value="异步任务、缓存、限流" style="fillColor=#ffffff;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#414141;" vertex="1" parent="1">
+<mxGeometry x="517" y="668" width="184" height="26" as="geometry"/>
+</mxCell>
+<mxCell id="to-rustfs" edge="1" parent="1" source="java" target="rustfs" style="edgeStyle=none;rounded=0;strokeWidth=1.6;strokeColor=#242424;endArrow=classic;endSize=8;exitX=0.8581780538302277;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+<mxGeometry relative="1" as="geometry">
+</mxGeometry>
+</mxCell>
+<mxCell id="label-rustfs" value="文件存储" style="fillColor=#ffffff;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#414141;" vertex="1" parent="1">
+<mxGeometry x="799" y="668" width="100" height="26" as="geometry"/>
+</mxCell>
+<mxCell id="data" edge="1" parent="1" source="java" target="pg" style="edgeStyle=none;rounded=0;strokeWidth=1.6;strokeColor=#242424;endArrow=classic;endSize=8;exitX=0.975;exitY=1;exitPerimeter=0;entryX=0.2;entryY=0;entryPerimeter=0;">
+<mxGeometry relative="1" as="geometry">
+<Array as="points">
+<mxPoint x="961.85" y="681"/>
+<mxPoint x="1136.4" y="681"/>
+</Array>
+</mxGeometry>
+</mxCell>
+<mxCell id="readwrite" value="读写数据" style="fillColor=#ffffff;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#414141;" vertex="1" parent="1">
+<mxGeometry x="994" y="668" width="104" height="26" as="geometry"/>
+</mxCell>
+<mxCell id="readonly" edge="1" parent="1" source="engine" target="pg" style="edgeStyle=none;rounded=0;strokeWidth=1.6;strokeColor=#242424;endArrow=classic;endSize=8;exitX=0.65;exitY=1;exitPerimeter=0;entryX=0.7117021276595746;entryY=0;entryPerimeter=0;">
+<mxGeometry relative="1" as="geometry">
+</mxGeometry>
+</mxCell>
+<mxCell id="read" value="只读题库" style="fillColor=#ffffff;strokeColor=none;fontFamily=Arial;fontColor=#181818;fontSize=15;align=center;verticalAlign=middle;whiteSpace=wrap;fontColor=#414141;" vertex="1" parent="1">
+<mxGeometry x="1227" y="668" width="108" height="26" as="geometry"/>
+</mxCell>
+</root>
+</mxGraphModel></diagram></mxfile>

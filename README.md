@@ -29,7 +29,9 @@ InterviewGuide 包含 AI 面试平台和独立的 Python 实验引擎。平台�
 
 ## 系统架构
 
-![系统架构图](https://oss.javaguide.cn/xingqiu/pratical-project/interview-guide/interview-guide-architecture-diagram.png)
+[![面试平台与 Benchmark 实验引擎系统架构图](assets/architecture/system.png)](assets/architecture/system.png)
+
+[查看高清图](assets/architecture/system.png) · [下载可编辑的 draw.io 源文件](assets/architecture/system.drawio)
 
 ## 配套教程
 
