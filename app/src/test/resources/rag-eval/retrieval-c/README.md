@@ -8,7 +8,7 @@
 ./gradlew :app:ragRetrievalDiagnostics --no-daemon
 # 产物：app/build/reports/rag-eval/retrieval-diagnostics.json
 ./gradlew :app:test --tests '*KnowledgeBaseVectorPropertiesTest' \
-  --tests '*KnowledgeBaseVectorServiceTest' --tests 'interview.guide.rag.*' --no-daemon
+  --tests '*KnowledgeBaseVectorServiceTest' --tests 'ai.workbench.rag.*' --no-daemon
 ```
 
 [完整 JSON](retrieval-diagnostics.json) 保存四组有序 chunk 的全文、SHA-256、Java 字符长度、有效字符与码点，40 题的实际查询、历史消息、Top K/阈值、锚点原文与归一化结果、完整块/跨块位置，以及历史排名和分数。索引从 **0** 开始。JSON 中的真实 LF 显示成 `"\n"`；码点 `10` 才是换行，`92` 是反斜杠。

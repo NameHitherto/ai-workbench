@@ -12,7 +12,7 @@
 
 | 行为 | RED 证据 | GREEN 证据 | 保证 |
 | --- | --- | --- | --- |
-| 严格追问数量与容量矩阵 | `./gradlew :app:test --tests 'interview.guide.modules.knowledgebase.service.KnowledgeBaseInterviewServiceTest' --tests 'interview.guide.modules.knowledgebase.service.QuestionGenerationAsyncTest' --no-daemon` 因容量响应、容量方法和专用错误码不存在而编译失败 | 同一命令 `BUILD SUCCESSFUL` | 追问不足时拒绝创建；非空题干才计数；容量按方向和难度统计 |
+| 严格追问数量与容量矩阵 | `./gradlew :app:test --tests 'ai.workbench.modules.knowledgebase.service.KnowledgeBaseInterviewServiceTest' --tests 'ai.workbench.modules.knowledgebase.service.QuestionGenerationAsyncTest' --no-daemon` 因容量响应、容量方法和专用错误码不存在而编译失败 | 同一命令 `BUILD SUCCESSFUL` | 追问不足时拒绝创建；非空题干才计数；容量按方向和难度统计 |
 | 生成追问目标归一化 | 上述后端 RED 测试引用尚未实现的目标归一化行为 | `QuestionGenerationAsyncTest` 通过 | 超出目标的追问被截断；不足目标的有效草稿仍保存 |
 | 前端容量与质量提示 | `pnpm run test:interview-capacity` 因 `interviewCapacity.ts` 不存在而失败 | 同一命令 4 项测试全部通过 | 保留严格数量选择、显示最大可保证数量、主问题不足时给出准确提示 |
 | 全量回归 | 不适用 | `./gradlew :app:test --no-daemon`，`BUILD SUCCESSFUL in 1m 47s` | 后端现有测试未回归 |

@@ -30,7 +30,7 @@
 
 ## 题库契约
 
-面试平台负责导入和维护题库。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/benchmark/adapters/logiqa2/repository.py)。
+AI Workbench 平台负责导入和维护题库。默认数据库名为 `ai_workbench`。已有部署请在数据迁移后同步更新 `engine/.env` 中的连接地址，保留只读账号。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/benchmark/adapters/logiqa2/repository.py)。
 
 - `--item-id` 对应 `public.benchmark_item.id`。通过 `dataset_id` 关联 `public.benchmark_dataset.id`。
 - 数据集须满足 `benchmark_code = 'LOGIQA2'`、`status = 'READY'` 且 `content_sha256 IS NOT NULL`。

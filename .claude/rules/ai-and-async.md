@@ -1,10 +1,10 @@
 ---
 paths:
-  - "app/src/main/java/interview/guide/common/ai/**/*.java"
-  - "app/src/main/java/interview/guide/common/annotation/**/*.java"
-  - "app/src/main/java/interview/guide/common/aspect/**/*.java"
-  - "app/src/main/java/interview/guide/common/async/**/*.java"
-  - "app/src/main/java/interview/guide/modules/**/listener/**/*.java"
+  - "app/src/main/java/ai/workbench/common/ai/**/*.java"
+  - "app/src/main/java/ai/workbench/common/annotation/**/*.java"
+  - "app/src/main/java/ai/workbench/common/aspect/**/*.java"
+  - "app/src/main/java/ai/workbench/common/async/**/*.java"
+  - "app/src/main/java/ai/workbench/modules/**/listener/**/*.java"
   - "app/src/main/resources/prompts/**/*.st"
   - "app/src/main/resources/scripts/**/*.lua"
 ---

@@ -107,7 +107,7 @@ PENDING 的预期不会进入正式 Hit/MRR/Recall 或拒答混淆矩阵，空�
 验证命令：
 
 ```bash
-./gradlew :app:test --tests 'interview.guide.rag.*' --no-daemon
+./gradlew :app:test --tests 'ai.workbench.rag.*' --no-daemon
 ./gradlew :app:test --no-daemon
 ```
 

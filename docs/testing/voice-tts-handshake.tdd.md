@@ -11,7 +11,7 @@
 ### RED：复现 SDK 握手失败后阻塞
 
 - 测试：`QwenTtsServiceTest.shouldReturnPromptlyWhenWebSocketHandshakeFails`
-- 命令：`./gradlew :app:test --tests 'interview.guide.modules.voiceinterview.service.QwenTtsServiceTest.shouldReturnPromptlyWhenWebSocketHandshakeFails' --no-daemon`
+- 命令：`./gradlew :app:test --tests 'ai.workbench.modules.voiceinterview.service.QwenTtsServiceTest.shouldReturnPromptlyWhenWebSocketHandshakeFails' --no-daemon`
 - 结果：失败；2 秒预抢占超时触发 `ExecutionTimeoutException`。
 - 证明：DashScope SDK 2.22.7 的失败回调只记录错误，没有解除 `connect()` 的等待。
 

@@ -1,15 +1,15 @@
-# Interview Guide 仓库规则
+# AI Workbench 仓库规则
 
 ## 项目边界
 
 本仓库采用 Monorepo 组织方式，包含两个独立构建、管理依赖和运行的项目。
 
-- `app/` 和 `frontend/` 组成 AI 面试平台，负责题库导入、维护和数据库迁移。
+- `app/` 和 `frontend/` 组成 AI Workbench 应用平台，负责题库导入、维护和数据库迁移。
 - `engine/` 是独立的 Python Benchmark 实验引擎。修改该目录时遵循 [engine/AGENTS.md](engine/AGENTS.md)。
 
 两个项目不得直接引用对方源码或引入跨项目构建依赖。引擎只读访问 PostgreSQL 题库。变更共享表的字段或语义时，核对[引擎的题库契约](engine/README.md#题库契约)和读取逻辑。
 
-以下技术栈、开发规则和测试命令仅适用于面试平台。
+以下技术栈、开发规则和测试命令仅适用于应用平台。
 
 本文件是跨工具 Agent 入口，只放长期有效、代码里不容易直接推断、猜错会影响结果的规则。更细的目录规则放在 `.claude/rules/`，需要时再读取。
 
@@ -41,9 +41,9 @@ docker compose -f docker-compose.dev.yml up -d
 
 ## Project Structure
 
-- `app/src/main/java/interview/guide/common/`: 通用能力，包括限流、AI 调用、异步模板、配置、异常、统一响应。
-- `app/src/main/java/interview/guide/infrastructure/`: 技术基础设施，包括文件、导出、Redis、MapStruct 映射。
-- `app/src/main/java/interview/guide/modules/`: 业务模块，每个模块自包含 MVC 分层。
+- `app/src/main/java/ai/workbench/common/`: 通用能力，包括限流、AI 调用、异步模板、配置、异常、统一响应。
+- `app/src/main/java/ai/workbench/infrastructure/`: 技术基础设施，包括文件、导出、Redis、MapStruct 映射。
+- `app/src/main/java/ai/workbench/modules/`: 业务模块，每个模块自包含 MVC 分层。
 - `app/src/main/resources/prompts/`: StringTemplate Prompt 模板。
 - `frontend/src/`: React 前端页面、组件、API 客户端和类型定义。
 

@@ -21,7 +21,7 @@
 
 ```bash
 # 单次开发基线：Chunk 800、关闭改写；使用独立实例，不是最终盲测。
-RUN_RAG_EVAL=true POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=15432 POSTGRES_DB=interview_guide \
+RUN_RAG_EVAL=true POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=15432 POSTGRES_DB=ai_workbench \
 REDIS_HOST=127.0.0.1 REDIS_PORT=16379 REDIS_DATABASE=1 \
 RAG_EVAL_MODEL_OPTIONS_FILE=rag-eval/execution-f/model-options-example.json \
 ./gradlew :app:ragEvaluation --no-daemon
@@ -36,7 +36,7 @@ RAG_EVAL_MODEL_OPTIONS_FILE=rag-eval/execution-f/model-options-example.json \
 ## 环境隔离
 
 - PostgreSQL/Redis 仅允许本机，拒绝默认 5432/6379 和 Redis DB 0，必须显式设置隔离参数；仍需人工确认端口属于独立实例。
-- 每次运行取得管理库会话锁后重建 `interview_guide_rag_eval`，清理完成才释放锁；未取得锁不执行 DDL，失去连接不会另开无锁连接删库。
+- 每次运行取得管理库会话锁后重建 `ai_workbench_rag_eval`，清理完成才释放锁；未取得锁不执行 DDL，失去连接不会另开无锁连接删库。
 - 源库只读复制 Provider 配置，测评知识库、向量随评测库销毁。异常退出可能留下库，需要核对清理结果。
 - Redis 使用独立实例及 DB index，避免消费其他项目或开发环境 Stream 消息。
 

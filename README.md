@@ -1,6 +1,6 @@
 <div align="center">
 
-**InterviewGuide** · AI 面试平台与 LogiQA 2.0 实验引擎
+**AI Workbench** · 个人 AI 学习与科研实验工作台
 
 [![Java](https://img.shields.io/badge/Java-25-orange?logo=openjdk)](https://openjdk.org/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-green?logo=springboot)](https://spring.io/projects/spring-boot)
@@ -14,7 +14,7 @@
 
 ## 项目介绍
 
-InterviewGuide 包含 AI 面试平台和独立的 Python 实验引擎。平台支持简历分析、文字与语音模拟面试、日程管理、知识库问答和专项面试。想用本地模型做逻辑推理实验，可以在平台导入 LogiQA 2.0 题库，再用引擎运行单题评分或题组实验。
+AI Workbench 用于学习 AI 应用开发和开展可复现的模型实验。当前包含面试平台和独立的 Python 实验引擎。平台支持简历分析、文字与语音模拟面试、日程管理、知识库问答和专项面试。想用本地模型做逻辑推理实验，可以在平台导入 LogiQA 2.0 题库，再用引擎运行单题评分或题组实验。
 
 ## 仓库结构
 
@@ -29,11 +29,13 @@ InterviewGuide 包含 AI 面试平台和独立的 Python 实验引擎。平台�
 
 ## 系统架构
 
-[![面试平台与 Benchmark 实验引擎系统架构图](assets/architecture/system.png)](assets/architecture/system.png)
+[![AI Workbench 系统架构图](assets/architecture/system.png)](assets/architecture/system.png)
 
 [查看高清图](assets/architecture/system.png) · [下载可编辑的 draw.io 源文件](assets/architecture/system.drawio)
 
 ## 配套教程
+
+本项目基于 [Snailclimb/interview-guide](https://github.com/Snailclimb/interview-guide) 开发，沿用 [AGPL-3.0](LICENSE)。默认分支 `research` 用于学习与实验，`master` 保留迁移时的上游版本。已有部署请先阅读[迁移指南](docs/migration-to-ai-workbench.md)。
 
 [原项目配套教程《SpringAI 智能面试平台+RAG 知识库》](https://javaguide.cn/zhuanlan/interview-guide.html)（付费）。本仓库的实验引擎有独立的[使用说明](engine/README.md)。
 
@@ -206,8 +208,8 @@ Skill 出题 + JD 解析：
 
 | 路径 | 内容 |
 | --- | --- |
-| [app/src/main/java/interview/guide/](app/src/main/java/interview/guide/) | `common/` 提供模型调用、评估和异步模板，`infrastructure/` 提供文件、导出、HTTP 和 Redis 等能力 |
-| [modules/](app/src/main/java/interview/guide/modules/) | 简历、面试、日程、语音、知识库、模型配置、网络代理及 Benchmark 题库 |
+| [app/src/main/java/ai/workbench/](app/src/main/java/ai/workbench/) | `common/` 提供模型调用、评估和异步模板，`infrastructure/` 提供文件、导出、HTTP 和 Redis 等能力 |
+| [modules/](app/src/main/java/ai/workbench/modules/) | 简历、面试、日程、语音、知识库、模型配置、网络代理及 Benchmark 题库 |
 | [app/src/main/resources/](app/src/main/resources/) | 应用配置、Flyway 迁移、提示词、面试 Skill 和字体 |
 | [frontend/src/](frontend/src/) | 页面、组件、API 客户端和类型定义 |
 | [engine/src/benchmark/](engine/src/benchmark/) | Python CLI、实验 API、执行引擎和基准适配器 |
@@ -222,8 +224,8 @@ Skill 出题 + JD 解析：
 ### 1. 克隆项目
 
 ```bash
-git clone https://github.com/Snailclimb/interview-guide.git
-cd interview-guide
+git clone https://github.com/NameHitherto/ai-workbench.git
+cd ai-workbench
 ```
 
 ### 2. 配置环境变量
@@ -255,11 +257,11 @@ docker compose -f docker-compose.dev.yml ps
 
 | 服务 | 本机地址 | 连接信息 |
 | --- | --- | --- |
-| PostgreSQL | `localhost:5432` | 数据库 `interview_guide`，用户 `postgres`，密码 `password` |
+| PostgreSQL | `localhost:5432` | 数据库 `ai_workbench`，用户 `postgres`，密码 `password` |
 | Redis | `localhost:6379` | 默认无密码 |
 | RustFS | API `localhost:9000`，控制台 [localhost:9001](http://localhost:9001) | 用户和密码均为 `rustfsadmin` |
 
-开发编排和本地后端在未设置 `POSTGRES_PASSWORD` 时回退到 `123456`。已有数据库卷请沿用初始化时的密码。修改 RustFS 账号时，同步更新 `APP_STORAGE_ACCESS_KEY` 和 `APP_STORAGE_SECRET_KEY`。后端默认自动创建 `interview-guide` 桶。
+开发编排和本地后端在未设置 `POSTGRES_PASSWORD` 时回退到 `123456`。已有数据库卷请沿用初始化时的密码。修改 RustFS 账号时，同步更新 `APP_STORAGE_ACCESS_KEY` 和 `APP_STORAGE_SECRET_KEY`。后端默认自动创建 `ai-workbench` 桶。
 
 使用自备服务时，可跳过启动命令，在 `.env` 中配置 PostgreSQL（含 pgvector）、Redis 和 S3 兼容存储的连接信息。开发结束后运行 `docker compose -f docker-compose.dev.yml stop` 可停止依赖并保留数据。
 

@@ -13,7 +13,7 @@
 
 | 阶段 | 命令 | 结果 | 说明 |
 | --- | --- | --- | --- |
-| RED | `./gradlew :app:test --tests 'interview.guide.modules.voiceinterview.service.VoiceInterviewEvaluationRecoveryTest' --tests 'interview.guide.modules.voiceinterview.controller.VoiceInterviewControllerEvaluationTest' --no-daemon` | 失败 | 5 个用例全部失败：异常断线和超时会话未投递、PENDING 未恢复、POST 未重试、接口缺少状态时间。 |
+| RED | `./gradlew :app:test --tests 'ai.workbench.modules.voiceinterview.service.VoiceInterviewEvaluationRecoveryTest' --tests 'ai.workbench.modules.voiceinterview.controller.VoiceInterviewControllerEvaluationTest' --no-daemon` | 失败 | 5 个用例全部失败：异常断线和超时会话未投递、PENDING 未恢复、POST 未重试、接口缺少状态时间。 |
 | RED | `pnpm exec node --test src/pages/voiceEvaluationStatus.test.ts` | 失败 | 状态展示策略模块尚不存在。 |
 | RED | `VoiceInterviewEvaluationRecoveryTest.shouldInvalidateSessionCacheAfterEvaluationStatusChanges` | 失败 | 评估状态变化后旧会话缓存未失效。 |
 | RED | `VoiceInterviewEvaluationServiceTest` | 失败 | 无有效对话时评估仍写入 0 分。 |

@@ -7,7 +7,7 @@
 在仓库根目录执行：
 
 ```bash
-POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=15432 POSTGRES_DB=interview_guide \
+POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=15432 POSTGRES_DB=ai_workbench \
 REDIS_HOST=127.0.0.1 REDIS_PORT=16379 REDIS_DATABASE=1 \
 RAG_EVAL_DATASET=v2 RAG_EVAL_SPLIT=dev RAG_EVAL_GENERATION=all \
 RAG_EVAL_MODEL_OPTIONS_FILE=rag-eval/execution-f/model-options-example.json \
@@ -21,7 +21,7 @@ RAG_EVAL_MODEL_OPTIONS_FILE=rag-eval/execution-f/model-options-example.json \
 ## 2. 环境与请求参数
 
 - 只允许 `localhost` / `127.0.0.1`，必须明确 PostgreSQL/Redis 端口和 Redis DB；拒绝默认 5432/6379 以及 Redis DB 0。端口数字本身不能证明隔离，仍需核对服务归属，不能停止其他项目服务。
-- 只重建固定库 `interview_guide_rag_eval`，源库不能与评测库、postgres 或 template 库同名。源库连接设置为只读，仅复制 Provider 配置到评测库；密钥不写报告。
+- 只重建固定库 `ai_workbench_rag_eval`，源库不能与评测库、postgres 或 template 库同名。源库连接设置为只读，仅复制 Provider 配置到评测库；密钥不写报告。
 - 在管理库 `postgres` 取得会话级 advisory lock 后才 DROP/CREATE，锁保持到清理完成。未取得锁不执行 DDL；失去连接时不会另开无锁连接删库。初始化或清理异常必须处理，异常退出可能留下评测库，不能据此认为已清理。
 - `RAG_EVAL_MODEL_OPTIONS_FILE` 严格要求 temperature/topP/maxTokens/seed 四个数值字段。仅包装评测中 RAG 实际取得的 Plain ChatClient，同步、流式及改写共用；不会修改 Provider 表默认参数或生产代码。
 - 不提供参数文件时仍记录 `UNPINNED_PROVIDER_DEFAULT`，比较降级为描述性。提供文件后记录 `EVAL_CHAT_CLIENT_OVERRIDE` 和请求值。请求携带 seed 不等于供应商支持或保证复现；需要在真实运行中核对支持情况，不能悄悄删除不支持的参数后仍称固定条件。
@@ -38,7 +38,7 @@ RAG_EVAL_MODEL_OPTIONS_FILE=rag-eval/execution-f/model-options-example.json \
 
 ```bash
 # 单次开发回归，全部 40 题生成；不是独立 holdout 验收。
-RUN_RAG_EVAL=true POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=15432 POSTGRES_DB=interview_guide \
+RUN_RAG_EVAL=true POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=15432 POSTGRES_DB=ai_workbench \
 REDIS_HOST=127.0.0.1 REDIS_PORT=16379 REDIS_DATABASE=1 \
 APP_AI_RAG_REWRITE_ENABLED=false APP_AI_RAG_MERGE_ORIGINAL_QUERY=false \
 APP_AI_RAG_VECTORIZATION_CHUNK_SIZE=800 RAG_EVAL_RUN_TAG=f-production \

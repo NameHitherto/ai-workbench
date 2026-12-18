@@ -94,9 +94,9 @@ R1/R2 是生产判定问题，R3 是产品口径与数据集问题，R4/R5 涉�
 
 主要文件：
 
-- `app/src/main/java/interview/guide/modules/knowledgebase/service/RagRefusalDetector.java`
+- `app/src/main/java/ai/workbench/modules/knowledgebase/service/RagRefusalDetector.java`
 - 同目录 `KnowledgeBaseQueryService.java`、必要时 `RagQueryExecution.java`
-- `app/src/test/java/interview/guide/modules/knowledgebase/service/RagRefusalDetectorTest.java`
+- `app/src/test/java/ai/workbench/modules/knowledgebase/service/RagRefusalDetectorTest.java`
 - 同目录 `KnowledgeBaseQueryServiceTest.java`
 
 ### B1. 先建立红灯回归
@@ -383,7 +383,7 @@ E 的工程能力已补齐，**独立 holdout 与发布验收未完成**。D 的
 
 ```bash
 # 不付费的回归；同一个输出目录的 Gradle 测试串行执行
-./gradlew :app:test --tests '*RagRefusalDetectorTest' --tests '*KnowledgeBaseQueryServiceTest*' --tests 'interview.guide.rag.*' --no-daemon
+./gradlew :app:test --tests '*RagRefusalDetectorTest' --tests '*KnowledgeBaseQueryServiceTest*' --tests 'ai.workbench.rag.*' --no-daemon
 ./gradlew :app:test --no-daemon
 
 # 真实评测：先确认独立环境与显式模型参数；此例仅开发回归，不是最终盲测

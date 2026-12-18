@@ -17,7 +17,7 @@
 
 ### RED：状态机与旧 Worker 复现
 
-- 执行：`./gradlew :app:test --tests 'interview.guide.modules.knowledgebase.service.QuestionGenerationAsyncTest' --no-daemon`
+- 执行：`./gradlew :app:test --tests 'ai.workbench.modules.knowledgebase.service.QuestionGenerationAsyncTest' --no-daemon`
 - 结果：13 个测试中 2 个按预期失败。
 - 失败证据：首次消费失败后状态仍为 `PROCESSING`；任务 ID 变化后旧 Worker 仍保存了结果。
 - 检查点：`7915d65 test: 添加题目异步生成可靠性复现用例`
@@ -30,7 +30,7 @@
 
 ### GREEN：后端可靠性
 
-- 执行：`./gradlew :app:test --tests 'interview.guide.modules.knowledgebase.service.KnowledgeBaseQuestionServiceTest' --tests 'interview.guide.modules.knowledgebase.service.QuestionGeneration*Test' --no-daemon`
+- 执行：`./gradlew :app:test --tests 'ai.workbench.modules.knowledgebase.service.KnowledgeBaseQuestionServiceTest' --tests 'ai.workbench.modules.knowledgebase.service.QuestionGeneration*Test' --no-daemon`
 - 结果：`BUILD SUCCESSFUL`。
 - 保证：任务创建和投递分离、原子领取、重试复位、过期任务恢复、旧结果丢弃及题目替换完成事务均满足测试契约。
 - 检查点：`3ac6178 fix: 完善知识库题目异步生成可靠性`
