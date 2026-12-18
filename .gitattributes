@@ -7,3 +7,6 @@
 # These are Windows script files and should use crlf
 *.bat           text eol=crlf
 
+
+# RAG regression tests verify the exact bytes of archived inputs and reports.
+/app/src/test/resources/rag-eval/** text=auto eol=lf
