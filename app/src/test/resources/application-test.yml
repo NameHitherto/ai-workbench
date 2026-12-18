@@ -89,8 +89,8 @@ app:
 
   storage:
     endpoint: http://localhost:9000
-    access-key: minioadmin
-    secret-key: minioadmin
+    access-key: test-access-key
+    secret-key: test-secret-key
     bucket: interview-guide
     region: us-east-1
     auto-create-bucket: false
