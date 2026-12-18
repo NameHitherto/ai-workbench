@@ -1,4 +1,4 @@
-# AI Interview Platform Configuration
+# AI Workbench Configuration
 # 智能AI面试官平台配置
 
 logging:
@@ -23,13 +23,13 @@ springdoc:
     operations-sorter: alpha
   api-docs:
     path: /v3/api-docs
-  packages-to-scan: interview.guide.modules
+  packages-to-scan: ai.workbench.modules
 
 spring:
   config:
     import: optional:classpath:voice-interview-opening.yml
   application:
-    name: ai-interview-platform
+    name: ai-workbench
 
   # 启用虚拟线程 (Java 21+)
   # 显著提升 I/O 密集型场景的并发能力，特别适合 AI 调用和 SSE 长连接

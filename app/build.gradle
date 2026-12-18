@@ -1,5 +1,5 @@
 /*
- * AI Interview Platform - Backend Application
+ * AI Workbench - Backend Application
  * Spring Boot 4.1 + Java 25 + Spring AI 2.0 + PostgreSQL + pgvector + RustFS + Redis
  */
 
@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.spring.dependency.management)
 }
 
-group = 'com.interview'
+group = 'ai.workbench'
 version = '0.0.1-SNAPSHOT'
 
 repositories {
@@ -142,7 +142,7 @@ tasks.register('ragEvaluationReview', JavaExec) {
     group = 'verification'
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'interview.guide.rag.RagRejectionReview'
+    mainClass = 'ai.workbench.rag.RagRejectionReview'
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(25)
     }
@@ -217,7 +217,7 @@ tasks.register('ragRetrievalDiagnostics', JavaExec) {
     group = 'verification'
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'interview.guide.rag.RagRetrievalDiagnostics'
+    mainClass = 'ai.workbench.rag.RagRetrievalDiagnostics'
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(25)
     }
@@ -231,7 +231,7 @@ tasks.register('ragHumanReview', JavaExec) {
     workingDir rootProject.projectDir
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'interview.guide.rag.RagHumanReview'
+    mainClass = 'ai.workbench.rag.RagHumanReview'
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(25)
     }
@@ -243,7 +243,7 @@ tasks.register('ragDatasetReview', JavaExec) {
     workingDir rootProject.projectDir
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'interview.guide.rag.RagDatasetReview'
+    mainClass = 'ai.workbench.rag.RagDatasetReview'
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(25)
     }
@@ -256,7 +256,7 @@ tasks.register('ragDatasetReview', JavaExec) {
         workingDir rootProject.projectDir
         dependsOn testClasses
         classpath = sourceSets.test.runtimeClasspath
-        mainClass = 'interview.guide.rag.' + entry
+        mainClass = 'ai.workbench.rag.' + entry
         javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     }
 }
@@ -266,7 +266,7 @@ tasks.register('ragRegressionStart', JavaExec) {
     dependsOn testClasses
     workingDir rootProject.projectDir
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'interview.guide.rag.RagRegressionEvidence'
+    mainClass = 'ai.workbench.rag.RagRegressionEvidence'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     args 'start', ragRegressionStamp.get().asFile.absolutePath
 }
@@ -295,7 +295,7 @@ tasks.register('ragRegressionEvidence', JavaExec) {
     dependsOn ragRefusalRegression
     workingDir rootProject.projectDir
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'interview.guide.rag.RagRegressionEvidence'
+    mainClass = 'ai.workbench.rag.RagRegressionEvidence'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     args 'finish', ragRegressionStamp.get().asFile.absolutePath,
         layout.buildDirectory.dir('test-results/ragRefusalRegression').get().asFile.absolutePath,
@@ -308,7 +308,7 @@ tasks.register('ragEvalPreflight', JavaExec) {
     workingDir rootProject.projectDir
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'interview.guide.rag.RagEvalPreflight'
+    mainClass = 'ai.workbench.rag.RagEvalPreflight'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }
 
@@ -318,6 +318,6 @@ tasks.register('ragIsolationProbe', JavaExec) {
     workingDir rootProject.projectDir
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'interview.guide.rag.RagIsolationLiveProbe'
+    mainClass = 'ai.workbench.rag.RagIsolationLiveProbe'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }
