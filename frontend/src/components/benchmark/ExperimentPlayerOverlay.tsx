@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -15,7 +15,7 @@ import type {
   LogiQa2PreparedItem,
   PreparedExperiment,
 } from '../../types/benchmarkExperiment';
-import { formatLanguageLabel, formatOptionLetter } from './benchmarkHelpers';
+import { formatOptionLetter } from './benchmarkHelpers';
 import { formatBlockChannelMeta } from './experimentHelpers';
 
 type PlaybackPhase =
@@ -97,49 +97,25 @@ function QuestionContent({
   item: LogiQa2PreparedItem;
   compact: boolean;
 }) {
-  const isNli = item.task.trim().toUpperCase() === 'NLI';
-
   return (
     <div className={compact ? 'space-y-2.5' : 'space-y-5'}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-primary-50 dark:bg-primary-900/40 text-primary-700 dark:text-primary-300">
-            ID #{item.itemId}
-          </span>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            {item.task} · {formatLanguageLabel(item.language)} · {item.split}
-          </span>
-        </div>
-        <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
-          {item.sourceId}
-        </span>
-      </div>
-
       {item.context && item.context.trim() !== '' && (
         <div
           className={`rounded-xl bg-slate-100/80 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed ${
             compact ? 'px-3.5 py-2.5 text-xs' : 'p-4 text-sm sm:text-base'
           }`}
         >
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 block mb-1">
-            {isNli ? '前提（Premises）' : '材料（Context）'}
-          </span>
           {item.context}
         </div>
       )}
 
-      <div className="space-y-1">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
-          {isNli ? '结论（Conclusion）' : '问题（Question）'}
-        </span>
-        <p
-          className={`font-semibold text-slate-900 dark:text-white whitespace-pre-wrap leading-relaxed ${
-            compact ? 'text-sm' : 'text-base sm:text-lg'
-          }`}
-        >
-          {item.question}
-        </p>
-      </div>
+      <p
+        className={`font-semibold text-slate-900 dark:text-white whitespace-pre-wrap leading-relaxed ${
+          compact ? 'text-sm' : 'text-base sm:text-lg'
+        }`}
+      >
+        {item.question}
+      </p>
 
       <div
         className={
@@ -182,10 +158,57 @@ export default function ExperimentPlayerOverlay({
   const [progress, setProgress] = useState<PhaseProgress>({ remainingSeconds: 0, ratio: 0 });
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(document.fullscreenElement));
   const [interrupting, setInterrupting] = useState(false);
+  const [headerVisible, setHeaderVisible] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const isHeaderHoveredRef = useRef(false);
+  const blockScrollRef = useRef<HTMLDivElement | null>(null);
   const onFinishedRef = useRef(onFinished);
   onFinishedRef.current = onFinished;
+
+  useEffect(() => {
+    if (blockScrollRef.current) {
+      blockScrollRef.current.scrollTop = 0;
+    }
+  }, [activeBlock?.itemId, activeBlock?.round, activeBlock?.blockIndex]);
+
+  useEffect(() => {
+    const topTriggerZone = 32;
+
+    const handleWindowMouseMove = (event: MouseEvent) => {
+      const headerBottom = headerRef.current?.getBoundingClientRect().bottom ?? 64;
+      if (event.clientY <= topTriggerZone) {
+        setHeaderVisible(true);
+      } else if (!isHeaderHoveredRef.current && event.clientY > Math.max(headerBottom + 12, 68)) {
+        setHeaderVisible(false);
+      }
+    };
+
+    const handleDocumentMouseLeave = () => {
+      isHeaderHoveredRef.current = false;
+      setHeaderVisible(false);
+    };
+
+    window.addEventListener('mousemove', handleWindowMouseMove, { passive: true });
+    document.addEventListener('mouseleave', handleDocumentMouseLeave);
+    return () => {
+      window.removeEventListener('mousemove', handleWindowMouseMove);
+      document.removeEventListener('mouseleave', handleDocumentMouseLeave);
+    };
+  }, []);
+
+  const handleHeaderMouseEnter = useCallback(() => {
+    isHeaderHoveredRef.current = true;
+    setHeaderVisible(true);
+  }, []);
+
+  const handleHeaderMouseLeave = useCallback((event: ReactMouseEvent<HTMLElement>) => {
+    isHeaderHoveredRef.current = false;
+    if (event.clientY > 32) {
+      setHeaderVisible(false);
+    }
+  }, []);
 
   // 监听浏览器全屏状态变化：按 Esc 仅退出全屏，不自动中断实验
   useEffect(() => {
@@ -419,12 +442,42 @@ export default function ExperimentPlayerOverlay({
     }
   })();
 
+  const blockTopPaddingToneClass = (() => {
+    if (phase === 'task_error') {
+      return 'before:bg-rose-100/90 dark:before:bg-rose-900/50 before:border-b before:border-rose-200/80 dark:before:border-rose-800/60';
+    }
+    if (phase === 'block_playing' && channelMeta) {
+      if (channelMeta.tone === 'blue') {
+        return 'before:bg-indigo-100/90 dark:before:bg-indigo-900/50 before:border-b before:border-indigo-200/80 dark:before:border-indigo-800/60';
+      }
+      if (channelMeta.tone === 'amber') {
+        return 'before:bg-amber-100/90 dark:before:bg-amber-900/50 before:border-b before:border-amber-200/80 dark:before:border-amber-800/60';
+      }
+      return 'before:bg-emerald-100/90 dark:before:bg-emerald-900/50 before:border-b before:border-emerald-200/80 dark:before:border-emerald-800/60';
+    }
+    return 'before:bg-slate-100/80 dark:before:bg-slate-800/60 before:border-b before:border-slate-200/70 dark:before:border-slate-700/60';
+  })();
+
+  const blockProgressToneClass =
+    channelMeta?.tone === 'blue'
+      ? 'bg-indigo-500'
+      : channelMeta?.tone === 'amber'
+        ? 'bg-amber-500'
+        : channelMeta?.tone === 'emerald'
+          ? 'bg-emerald-500'
+          : 'bg-slate-300 dark:bg-slate-700';
+
   const overlay = (
     <div className="fixed inset-0 z-[100] flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-50 select-text overflow-hidden">
-      {/* 顶部极简控制栏（静默期自动弱化降低视觉干扰） */}
+      {/* 顶部悬浮控制栏：默认隐藏且脱离文档流，仅当鼠标移至页面顶部时显现 */}
       <header
-        className={`flex items-center justify-between px-6 py-3.5 transition-opacity duration-300 ${
-          isSilent ? 'opacity-25 hover:opacity-95' : 'opacity-100 border-b border-slate-200/60 dark:border-slate-800/70'
+        ref={headerRef}
+        onMouseEnter={handleHeaderMouseEnter}
+        onMouseLeave={handleHeaderMouseLeave}
+        className={`absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-6 py-3.5 bg-slate-50/92 dark:bg-slate-950/92 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/80 shadow-sm transition-all duration-200 ${
+          headerVisible
+            ? 'opacity-100 translate-y-0 pointer-events-auto'
+            : 'opacity-0 -translate-y-full pointer-events-none'
         }`}
       >
         <div className="flex items-center gap-3">
@@ -498,20 +551,20 @@ export default function ExperimentPlayerOverlay({
           </p>
         </main>
       ) : (
-        <main className="flex-1 flex flex-col px-6 py-4 max-w-5xl w-full mx-auto min-h-0">
-          {/* 阶段 2 时题目平滑上移停靠在上方，保持清晰可见但不占据视觉中心 */}
+        <main className="relative flex-1 w-full max-w-5xl mx-auto px-6 h-full min-h-0">
+          {/* 阶段 2 时题目平滑上移停靠在上方，保持清晰可见但不影响视觉中心定位 */}
           {!isQuestionCentered && (
             <motion.section
               layoutId={`question-card-${currentItem.itemId}`}
               transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-              className="w-full rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 backdrop-blur-sm px-5 py-3.5 shadow-xs max-h-[30vh] overflow-y-auto scrollbar-thin shrink-0"
+              className="absolute top-4 left-6 right-6 z-10 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 backdrop-blur-sm px-5 py-3.5 shadow-xs max-h-[calc(31vh-2rem)] overflow-y-auto scrollbar-thin"
             >
               <QuestionContent item={currentItem} compact />
             </motion.section>
           )}
 
-          {/* 屏幕视觉中心区 */}
-          <div className="flex-1 flex items-center justify-center min-h-0 py-4">
+          {/* 屏幕几何视觉中心区 */}
+          <div className="h-full w-full flex items-center justify-center min-h-0">
             {isQuestionCentered ? (
               /* 阶段 1：屏幕中心聚焦展示题目 N 秒 */
               <motion.section
@@ -528,107 +581,94 @@ export default function ExperimentPlayerOverlay({
                 </div>
               </motion.section>
             ) : (
-              /* 阶段 2：视觉中心单块聚焦切换展示每个响应块 M 秒 */
-              <AnimatePresence mode="wait">
-                {phase === 'block_playing' && activeBlock && channelMeta ? (
-                  <motion.div
-                    key={`block-${activeBlock.itemId}-${activeBlock.round}-${activeBlock.blockIndex}`}
-                    initial={{ opacity: 0, y: 14, scale: 0.99 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -12, scale: 0.99 }}
-                    transition={{ duration: 0.22 }}
-                    className="w-full max-w-3xl rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 sm:p-9 shadow-xl space-y-5"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                            channelMeta.tone === 'blue'
-                              ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
-                              : channelMeta.tone === 'amber'
-                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
-                                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-                          }`}
-                        >
-                          {channelMeta.label}
-                        </span>
-                        <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
-                          块 #{activeBlock.blockIndex}
-                        </span>
-                      </div>
-                      <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
-                        {progress.remainingSeconds.toFixed(1)}s
-                      </span>
-                    </div>
-
-                    <div className="max-h-[42vh] overflow-y-auto pr-1 scrollbar-thin">
-                      {activeBlock.channel === 'tool_calls' && activeBlock.toolCall ? (
-                        <div className="rounded-2xl bg-slate-900 text-slate-100 p-4 font-mono text-xs space-y-2">
-                          <div className="flex items-center gap-2 text-amber-300 font-semibold">
-                            <Wrench className="w-3.5 h-3.5" />
-                            <span>{activeBlock.toolCall.function?.name || 'tool_call'}</span>
+              /* 阶段 2：固定宽高且居中常驻的响应块容器，仅内部文本平滑过渡，上方内边距以原有配色区分推理思考/正文 */
+              <motion.div
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.22 }}
+                data-channel={phase === 'block_playing' && activeBlock ? activeBlock.channel : phase}
+                className={`relative overflow-hidden w-[min(48rem,100%)] h-[min(22rem,38vh)] rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-7 sm:px-9 pb-6 sm:pb-7 pt-12 sm:pt-14 shadow-xl flex flex-col before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-7 sm:before:h-8 before:transition-colors before:duration-300 ${blockTopPaddingToneClass}`}
+              >
+                <div
+                  ref={blockScrollRef}
+                  className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 py-1 scrollbar-thin flex flex-col"
+                >
+                  <AnimatePresence mode="wait">
+                    {phase === 'block_playing' && activeBlock ? (
+                      <motion.div
+                        key={`block-${activeBlock.itemId}-${activeBlock.round}-${activeBlock.blockIndex}`}
+                        initial={{ opacity: 0, y: 14, scale: 0.99 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -12, scale: 0.99 }}
+                        transition={{ duration: 0.22 }}
+                        className="my-auto w-full"
+                      >
+                        {activeBlock.channel === 'tool_calls' && activeBlock.toolCall ? (
+                          <div className="rounded-2xl bg-slate-900 text-slate-100 p-4 font-mono text-xs space-y-2">
+                            <div className="flex items-center gap-2 text-amber-300 font-semibold">
+                              <Wrench className="w-3.5 h-3.5" />
+                              <span>{activeBlock.toolCall.function?.name || 'tool_call'}</span>
+                            </div>
+                            <pre className="whitespace-pre-wrap break-all text-slate-200 leading-relaxed">
+                              {JSON.stringify(
+                                activeBlock.toolCall.function?.arguments ?? activeBlock.toolCall,
+                                null,
+                                2,
+                              )}
+                            </pre>
                           </div>
-                          <pre className="whitespace-pre-wrap break-all text-slate-200 leading-relaxed">
-                            {JSON.stringify(
-                              activeBlock.toolCall.function?.arguments ?? activeBlock.toolCall,
-                              null,
-                              2,
-                            )}
-                          </pre>
+                        ) : (
+                          <p
+                            className={`leading-relaxed whitespace-pre-wrap ${
+                              activeBlock.channel === 'thinking'
+                                ? 'text-base sm:text-lg text-slate-700 dark:text-slate-200'
+                                : 'text-lg sm:text-xl font-medium text-slate-900 dark:text-white'
+                            }`}
+                          >
+                            {activeBlock.text}
+                          </p>
+                        )}
+                      </motion.div>
+                    ) : phase === 'waiting_block' ? (
+                      <motion.div
+                        key="waiting-next-block"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.22 }}
+                        className="my-auto flex items-center justify-center text-slate-400 dark:text-slate-500"
+                      >
+                        <Loader2
+                          aria-label="等待推理分块"
+                          className="w-6 h-6 animate-spin text-primary-500"
+                        />
+                      </motion.div>
+                    ) : phase === 'task_error' && taskError ? (
+                      <motion.div
+                        key="task-error-state"
+                        initial={{ opacity: 0, scale: 0.98 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.22 }}
+                        className="my-auto w-full rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50/80 dark:bg-rose-950/30 p-5 flex items-start gap-3 text-rose-700 dark:text-rose-300"
+                      >
+                        <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <p className="text-sm font-semibold">本题推理中断</p>
+                          <p className="text-xs leading-relaxed">{taskError}</p>
                         </div>
-                      ) : (
-                        <p
-                          className={`leading-relaxed whitespace-pre-wrap ${
-                            activeBlock.channel === 'thinking'
-                              ? 'text-base sm:text-lg text-slate-700 dark:text-slate-200'
-                              : 'text-lg sm:text-xl font-medium text-slate-900 dark:text-white'
-                          }`}
-                        >
-                          {activeBlock.text}
-                        </p>
-                      )}
-                    </div>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                </div>
 
-                    <div className="h-1 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full transition-[width] duration-75 ${
-                          channelMeta.tone === 'blue'
-                            ? 'bg-indigo-500'
-                            : channelMeta.tone === 'amber'
-                              ? 'bg-amber-500'
-                              : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${progress.ratio * 100}%` }}
-                      />
-                    </div>
-                  </motion.div>
-                ) : phase === 'waiting_block' ? (
-                  <motion.div
-                    key="waiting-next-block"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="flex flex-col items-center justify-center gap-3 text-slate-400 dark:text-slate-500 py-12"
-                  >
-                    <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
-                    <span className="text-sm">模型推理中，等待下一响应块…</span>
-                  </motion.div>
-                ) : phase === 'task_error' && taskError ? (
-                  <motion.div
-                    key="task-error-state"
-                    initial={{ opacity: 0, scale: 0.98 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="w-full max-w-xl rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50/80 dark:bg-rose-950/30 p-6 flex items-start gap-3 text-rose-700 dark:text-rose-300"
-                  >
-                    <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold">本题推理中断</p>
-                      <p className="text-xs leading-relaxed">{taskError}</p>
-                    </div>
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
+                <div className="mt-4 shrink-0 h-1 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full transition-[width] duration-75 ${blockProgressToneClass}`}
+                    style={{ width: `${phase === 'block_playing' ? progress.ratio * 100 : 0}%` }}
+                  />
+                </div>
+              </motion.div>
             )}
           </div>
         </main>
