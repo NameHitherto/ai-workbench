@@ -14,6 +14,7 @@ import {
 import { getErrorMessage } from '../../api/request';
 import type {
   ExperimentManifest,
+  ExperimentParadigm,
   ExperimentTrace,
   PreparedExperiment,
 } from '../../types/benchmarkExperiment';
@@ -33,8 +34,12 @@ export default function ExperimentEntryPanel() {
   const [cancellingPrepared, setCancellingPrepared] = useState(false);
   const [prepared, setPrepared] = useState<PreparedExperiment | null>(null);
   const [prepareError, setPrepareError] = useState<PrepareFailureState | null>(null);
+  const [selectedParadigm, setSelectedParadigm] = useState<ExperimentParadigm>('block_hold');
 
-  const [activeExperiment, setActiveExperiment] = useState<PreparedExperiment | null>(null);
+  const [activeRun, setActiveRun] = useState<{
+    experiment: PreparedExperiment;
+    paradigm: ExperimentParadigm;
+  } | null>(null);
   const [lastManifest, setLastManifest] = useState<ExperimentManifest | null>(null);
   const [finishError, setFinishError] = useState('');
 
@@ -111,7 +116,10 @@ export default function ExperimentEntryPanel() {
     }
     setLastManifest(null);
     setFinishError('');
-    setActiveExperiment(prepared);
+    setActiveRun({
+      experiment: prepared,
+      paradigm: selectedParadigm,
+    });
     setPrepared(null);
   };
 
@@ -119,7 +127,7 @@ export default function ExperimentEntryPanel() {
     manifest: ExperimentManifest | null,
     errorMessage?: string,
   ) => {
-    setActiveExperiment(null);
+    setActiveRun(null);
     setLastManifest(manifest);
     if (errorMessage) {
       setFinishError(errorMessage);
@@ -160,7 +168,7 @@ export default function ExperimentEntryPanel() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            disabled={preparing || Boolean(prepared) || Boolean(activeExperiment)}
+            disabled={preparing || Boolean(prepared) || Boolean(activeRun)}
             onClick={() => void handlePrepare()}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary-600 hover:bg-primary-700 text-white shadow-sm shadow-primary-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
@@ -174,7 +182,7 @@ export default function ExperimentEntryPanel() {
 
           <button
             type="button"
-            disabled={loadingTrace || Boolean(activeExperiment)}
+            disabled={loadingTrace || Boolean(activeRun)}
             onClick={() => void handleLoadLatestTrace()}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors cursor-pointer"
           >
@@ -195,6 +203,8 @@ export default function ExperimentEntryPanel() {
         preparing={preparing}
         resolvingConflict={resolvingConflict}
         cancellingPrepared={cancellingPrepared}
+        selectedParadigm={selectedParadigm}
+        onSelectParadigm={setSelectedParadigm}
         onStartExperiment={handleStartExperiment}
         onResolveConflictAndRetry={(runId) => void handleResolveConflictAndRetry(runId)}
         onCancelPrepared={(runId) => void handleCancelPrepared(runId)}
@@ -255,9 +265,10 @@ export default function ExperimentEntryPanel() {
       {latestTrace && <ExperimentTraceSection trace={latestTrace} />}
 
       {/* 全屏实验运行态浮层 */}
-      {activeExperiment && (
+      {activeRun && (
         <ExperimentPlayerOverlay
-          experiment={activeExperiment}
+          experiment={activeRun.experiment}
+          paradigm={activeRun.paradigm}
           onFinished={handleExperimentFinished}
         />
       )}

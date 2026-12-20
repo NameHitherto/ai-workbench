@@ -15,6 +15,8 @@ class PlaybackInfo(Record):
     question_seconds: float
     block_seconds: float
     interval_seconds: float = 5
+    tokens_per_second: float = 20
+    post_stream_wait_seconds: float = 2
 
 
 class PreparedItem(ItemSnapshot):

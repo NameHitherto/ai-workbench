@@ -14,3 +14,5 @@ hide_control_tokens = true
 question_seconds = 10
 block_seconds = 5
 interval_seconds = 5
+tokens_per_second = 20
+post_stream_wait_seconds = 2

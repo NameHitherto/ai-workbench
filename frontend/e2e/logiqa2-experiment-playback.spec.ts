@@ -6,6 +6,8 @@ function buildPreparedExperiment(playback: {
   questionSeconds: number;
   blockSeconds: number;
   intervalSeconds: number;
+  tokensPerSecond?: number;
+  postStreamWaitSeconds?: number;
 }) {
   return {
     code: 200,
@@ -26,7 +28,11 @@ function buildPreparedExperiment(playback: {
         digest: 'abcdef1234567890',
         preloadMs: 120,
       },
-      playback,
+      playback: {
+        tokensPerSecond: 20,
+        postStreamWaitSeconds: 2,
+        ...playback,
+      },
       items: [
         {
           itemId: 101,
@@ -283,4 +289,111 @@ test('在首题前的休息准备阶段中断实验时不会发起任何单题�
   await expect(page.getByText('实验已结束（提前结束）')).toBeVisible({ timeout: 5000 });
   expect(finishCalled).toBe(true);
   expect(executedItemIds).toEqual([]);
+});
+
+test('准备就绪后可切换流式输出范式，按固定 token 速率流式打印并在打印后等待', async ({
+  page,
+}) => {
+  let startedAt = 0;
+  let finishedAt = 0;
+
+  await page.route('**/engine/api/v1/benchmarks/logiqa2/experiments/prepare', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        buildPreparedExperiment({
+          questionSeconds: 0.4,
+          // 故意设置较大的 blockSeconds(5s)，验证流式范式不走整块停留时长
+          blockSeconds: 5,
+          intervalSeconds: 0.4,
+          tokensPerSecond: 10,
+          postStreamWaitSeconds: 0.7,
+        }),
+      ),
+    });
+  });
+
+  await page.route(
+    `**/engine/api/v1/benchmarks/logiqa2/experiments/${RUN_ID}/items/*/execute`,
+    async (route) => {
+      const match = route.request().url().match(/\/items\/(\d+)\/execute$/);
+      const itemId = Number(match?.[1] ?? 0);
+      const text = itemId === 101 ? '一二三四五六七八' : '第二题流式结论';
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream; charset=utf-8',
+        body: buildSseBody(itemId, text),
+      });
+    },
+  );
+
+  await page.route(
+    `**/engine/api/v1/benchmarks/logiqa2/experiments/${RUN_ID}/finish`,
+    async (route) => {
+      finishedAt = Date.now();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 200,
+          message: 'success',
+          data: {
+            benchmark: 'logiqa2',
+            runId: RUN_ID,
+            status: 'COMPLETED',
+            startedAt: '2026-12-20T10:00:00Z',
+            finishedAt: '2026-12-20T10:00:04Z',
+            elapsedMs: 4400,
+            summary: {
+              total: 2,
+              pending: 0,
+              running: 0,
+              succeeded: 2,
+              failed: 0,
+              skipped: 0,
+            },
+          },
+        }),
+      });
+    },
+  );
+
+  await page.goto('/benchmark/logiqa2?tab=experiment');
+  await page.getByRole('button', { name: '实验准备' }).click();
+
+  // 默认选中整块停留范式，点击切换为流式输出范式并验证冻结参数联动展示
+  const streamRadio = page.getByRole('radio', { name: /流式输出范式/ });
+  await expect(streamRadio).toHaveAttribute('aria-checked', 'false');
+  await streamRadio.click();
+  await expect(streamRadio).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('流式输出速率')).toBeVisible();
+  await expect(page.getByText('10 tok/s', { exact: true })).toBeVisible();
+  await expect(page.getByText('打印后等待')).toBeVisible();
+  await expect(page.getByText('0.7 秒', { exact: true })).toBeVisible();
+
+  startedAt = Date.now();
+  await page.getByRole('button', { name: '开始实验' }).click();
+
+  // 进入首题流式输出阶段：验证此时仅展示了前缀，尚未一次性出现完整 8 字文本，且进度条处于隐藏状态
+  const streamingCard = page.locator('[data-phase="block_streaming"]');
+  await expect(streamingCard).toBeVisible({ timeout: 3000 });
+  await expect(streamingCard).toContainText('一');
+  await expect(streamingCard).not.toContainText('一二三四五六七八');
+  await expect(page.getByTestId('block-wait-progress')).toHaveClass(/opacity-0/);
+
+  // 流式打印完毕后无缝切换至等待阶段：完整文本可见，底部倒计时进度条显现
+  const waitingCard = page.locator('[data-phase="block_stream_waiting"]');
+  await expect(waitingCard).toBeVisible({ timeout: 3000 });
+  await expect(waitingCard).toContainText('一二三四五六七八');
+  await expect(page.getByTestId('block-wait-progress')).toHaveClass(/opacity-100/);
+
+  // 第二题正常流式输出并完成收尾
+  await expect(page.getByText('第二题流式结论')).toBeVisible({ timeout: 4000 });
+  await expect(page.getByText('实验已结束（已完成）')).toBeVisible({ timeout: 5000 });
+
+  const totalElapsedMs = finishedAt - startedAt;
+  expect(totalElapsedMs).toBeGreaterThanOrEqual(3600);
+  // 若误走 blockSeconds(5s * 2 = 10s)，总耗时将超过 11s
+  expect(totalElapsedMs).toBeLessThan(8000);
 });

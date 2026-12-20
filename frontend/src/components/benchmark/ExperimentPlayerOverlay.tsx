@@ -12,15 +12,23 @@ import { benchmarkExperimentApi } from '../../api/benchmarkExperiment';
 import type {
   ExperimentBlockEvent,
   ExperimentManifest,
+  ExperimentParadigm,
   LogiQa2PreparedItem,
   PreparedExperiment,
 } from '../../types/benchmarkExperiment';
 import { formatOptionLetter } from './benchmarkHelpers';
-import { formatBlockChannelMeta } from './experimentHelpers';
+import {
+  formatBlockChannelMeta,
+  getBlockDisplayText,
+  resolvePlaybackConfig,
+  tokenizeForSimulatedStream,
+} from './experimentHelpers';
 
 type PlaybackPhase =
   | 'question_center'
   | 'block_playing'
+  | 'block_streaming'
+  | 'block_stream_waiting'
   | 'waiting_block'
   | 'task_error'
   | 'silent_interval'
@@ -33,6 +41,7 @@ interface PhaseProgress {
 
 interface ExperimentPlayerOverlayProps {
   experiment: PreparedExperiment;
+  paradigm?: ExperimentParadigm;
   onFinished: (manifest: ExperimentManifest | null, finishError?: string) => void;
 }
 
@@ -87,6 +96,80 @@ function sleepWithProgress(
       onProgress({ remainingSeconds: 0, ratio: 1 });
       resolve(true);
     }, durationMs);
+  });
+}
+
+function streamTokensWithRate(
+  tokens: string[],
+  tokensPerSecond: number,
+  signal: AbortSignal,
+  onTextUpdate: (text: string) => void,
+): Promise<boolean> {
+  if (signal.aborted) {
+    return Promise.resolve(false);
+  }
+  if (tokens.length === 0) {
+    onTextUpdate('');
+    return Promise.resolve(true);
+  }
+
+  const safeRate = tokensPerSecond > 0 ? tokensPerSecond : 20;
+  const totalTokens = tokens.length;
+  const fullText = tokens.join('');
+  const totalDurationMs = (totalTokens / safeRate) * 1000;
+
+  if (totalDurationMs <= 0) {
+    onTextUpdate(fullText);
+    return Promise.resolve(true);
+  }
+
+  return new Promise<boolean>((resolve) => {
+    const startTime = performance.now();
+    let emittedCount = 1;
+    onTextUpdate(tokens[0]);
+
+    let intervalId: number | null = null;
+    let timeoutId: number | null = null;
+
+    const cleanup = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      signal.removeEventListener('abort', handleAbort);
+    };
+
+    const handleAbort = () => {
+      cleanup();
+      resolve(false);
+    };
+
+    signal.addEventListener('abort', handleAbort, { once: true });
+
+    const tickMs = Math.max(16, Math.min(40, Math.floor(1000 / safeRate)));
+    intervalId = window.setInterval(() => {
+      const elapsedMs = performance.now() - startTime;
+      const targetCount = Math.min(
+        totalTokens,
+        Math.floor((elapsedMs / 1000) * safeRate) + 1,
+      );
+      if (targetCount > emittedCount) {
+        emittedCount = targetCount;
+        onTextUpdate(tokens.slice(0, emittedCount).join(''));
+      }
+    }, tickMs);
+
+    timeoutId = window.setTimeout(() => {
+      cleanup();
+      if (emittedCount < totalTokens) {
+        onTextUpdate(fullText);
+      }
+      resolve(true);
+    }, totalDurationMs);
   });
 }
 
@@ -148,16 +231,18 @@ function QuestionContent({
 
 export default function ExperimentPlayerOverlay({
   experiment,
+  paradigm = 'block_hold',
   onFinished,
 }: ExperimentPlayerOverlayProps) {
-  const initialIntervalSeconds = experiment.playback.intervalSeconds ?? 5;
+  const initialPlayback = resolvePlaybackConfig(experiment.playback);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [currentItem, setCurrentItem] = useState<LogiQa2PreparedItem>(experiment.items[0]);
   const [phase, setPhase] = useState<PlaybackPhase>('silent_interval');
   const [activeBlock, setActiveBlock] = useState<ExperimentBlockEvent | null>(null);
+  const [streamedText, setStreamedText] = useState<string>('');
   const [taskError, setTaskError] = useState<string | null>(null);
   const [progress, setProgress] = useState<PhaseProgress>({
-    remainingSeconds: initialIntervalSeconds,
+    remainingSeconds: initialPlayback.intervalSeconds,
     ratio: 0,
   });
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(document.fullscreenElement));
@@ -176,6 +261,16 @@ export default function ExperimentPlayerOverlay({
       blockScrollRef.current.scrollTop = 0;
     }
   }, [activeBlock?.itemId, activeBlock?.round, activeBlock?.blockIndex]);
+
+  useEffect(() => {
+    if (phase !== 'block_streaming') {
+      return;
+    }
+    const container = blockScrollRef.current;
+    if (container && container.scrollHeight > container.clientHeight) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [phase, streamedText]);
 
   useEffect(() => {
     const topTriggerZone = 32;
@@ -261,9 +356,11 @@ export default function ExperimentPlayerOverlay({
 
     const runQueue = async () => {
       runnerStarted = true;
-      const questionMs = experiment.playback.questionSeconds * 1000;
-      const blockMs = experiment.playback.blockSeconds * 1000;
-      const intervalMs = (experiment.playback.intervalSeconds ?? 5) * 1000;
+      const playbackConfig = resolvePlaybackConfig(experiment.playback);
+      const questionMs = playbackConfig.questionSeconds * 1000;
+      const blockMs = playbackConfig.blockSeconds * 1000;
+      const intervalMs = playbackConfig.intervalSeconds * 1000;
+      const postStreamWaitMs = playbackConfig.postStreamWaitSeconds * 1000;
       const queue = [...experiment.items];
 
       for (let idx = 0; idx < queue.length; idx += 1) {
@@ -275,6 +372,7 @@ export default function ExperimentPlayerOverlay({
         setCurrentIndex(idx);
         setCurrentItem(item);
         setActiveBlock(null);
+        setStreamedText('');
         setTaskError(null);
 
         // 0. 每道任务展示前先进入纯净静默休息准备 O 秒（首题前为开场准备，后续题前为题间过渡）
@@ -358,15 +456,44 @@ export default function ExperimentPlayerOverlay({
           break;
         }
 
-        // 2. 题目上移出视觉中心但仍可见；视觉中心对每个响应块单块聚焦显示 M 秒
+        // 2. 题目上移出视觉中心但仍可见；按所选范式在视觉中心单块展示响应块
         let playedAnyBlock = false;
         while (!signal.aborted) {
           if (blockQueue.length > 0) {
             const nextBlock = blockQueue.shift()!;
             playedAnyBlock = true;
             setActiveBlock(nextBlock);
-            setPhase('block_playing');
 
+            if (paradigm === 'sse_stream') {
+              const displayText = getBlockDisplayText(nextBlock);
+              const tokens = tokenizeForSimulatedStream(displayText);
+              setStreamedText(tokens[0] ?? '');
+              setPhase('block_streaming');
+              setProgress({ remainingSeconds: 0, ratio: 0 });
+
+              const streamCompleted = await streamTokensWithRate(
+                tokens,
+                playbackConfig.tokensPerSecond,
+                signal,
+                setStreamedText,
+              );
+              if (!streamCompleted) {
+                break;
+              }
+
+              setPhase('block_stream_waiting');
+              const waitCompleted = await sleepWithProgress(
+                postStreamWaitMs,
+                signal,
+                setProgress,
+              );
+              if (!waitCompleted) {
+                break;
+              }
+              continue;
+            }
+
+            setPhase('block_playing');
             const blockCompleted = await sleepWithProgress(blockMs, signal, setProgress);
             if (!blockCompleted) {
               break;
@@ -378,14 +505,16 @@ export default function ExperimentPlayerOverlay({
             if (streamErrorMsg && !playedAnyBlock) {
               setTaskError(streamErrorMsg);
               setActiveBlock(null);
+              setStreamedText('');
               setPhase('task_error');
               await sleepWithProgress(Math.min(blockMs, 3000), signal, setProgress);
             }
             break;
           }
 
-          // 尚未收到下一块且推理仍在进行：单独显示等待状态，到块后重新计满 M 秒
+          // 尚未收到下一块且推理仍在进行：单独显示等待状态，到块后重新播放下一块
           setActiveBlock(null);
+          setStreamedText('');
           setPhase('waiting_block');
           setProgress({ remainingSeconds: 0, ratio: 0 });
           await waitForBlockOrEnd();
@@ -420,10 +549,16 @@ export default function ExperimentPlayerOverlay({
         controller.abort();
       }
     };
-  }, [experiment, exitFullscreenSafe]);
+  }, [experiment, paradigm, exitFullscreenSafe]);
 
   const isSilent = phase === 'silent_interval';
   const isQuestionCentered = phase === 'question_center';
+  const isBlockActivePhase =
+    phase === 'block_playing' ||
+    phase === 'block_streaming' ||
+    phase === 'block_stream_waiting';
+  const showBlockProgressBar =
+    phase === 'block_playing' || phase === 'block_stream_waiting';
   const channelMeta = activeBlock ? formatBlockChannelMeta(activeBlock.channel) : null;
 
   const phaseLabel = (() => {
@@ -432,6 +567,10 @@ export default function ExperimentPlayerOverlay({
         return '题目呈现';
       case 'block_playing':
         return '响应块播放';
+      case 'block_streaming':
+        return '响应块流式输出';
+      case 'block_stream_waiting':
+        return '响应块停留等待';
       case 'waiting_block':
         return '等待推理分块';
       case 'task_error':
@@ -447,7 +586,7 @@ export default function ExperimentPlayerOverlay({
     if (phase === 'task_error') {
       return 'before:bg-rose-100/90 dark:before:bg-rose-900/50 before:border-b before:border-rose-200/80 dark:before:border-rose-800/60';
     }
-    if (phase === 'block_playing' && channelMeta) {
+    if (isBlockActivePhase && channelMeta) {
       if (channelMeta.tone === 'blue') {
         return 'before:bg-indigo-100/90 dark:before:bg-indigo-900/50 before:border-b before:border-indigo-200/80 dark:before:border-indigo-800/60';
       }
@@ -490,7 +629,7 @@ export default function ExperimentPlayerOverlay({
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 {phaseLabel}
               </span>
-              {(phase === 'question_center' || phase === 'block_playing') && (
+              {(phase === 'question_center' || showBlockProgressBar) && (
                 <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
                   {progress.remainingSeconds.toFixed(1)}s
                 </span>
@@ -587,7 +726,8 @@ export default function ExperimentPlayerOverlay({
                 initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.22 }}
-                data-channel={phase === 'block_playing' && activeBlock ? activeBlock.channel : phase}
+                data-phase={phase}
+                data-channel={isBlockActivePhase && activeBlock ? activeBlock.channel : phase}
                 className={`relative overflow-hidden w-[min(48rem,100%)] h-[min(22rem,38vh)] rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-7 sm:px-9 pb-6 sm:pb-7 pt-12 sm:pt-14 shadow-xl flex flex-col before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-7 sm:before:h-8 before:transition-colors before:duration-300 ${blockTopPaddingToneClass}`}
               >
                 <div
@@ -595,14 +735,14 @@ export default function ExperimentPlayerOverlay({
                   className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 py-1 scrollbar-thin flex flex-col"
                 >
                   <AnimatePresence mode="wait">
-                    {phase === 'block_playing' && activeBlock ? (
+                    {isBlockActivePhase && activeBlock ? (
                       <motion.div
                         key={`block-${activeBlock.itemId}-${activeBlock.round}-${activeBlock.blockIndex}`}
                         initial={{ opacity: 0, y: 14, scale: 0.99 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -12, scale: 0.99 }}
                         transition={{ duration: 0.22 }}
-                        className="my-auto w-full"
+                        className="w-full"
                       >
                         {activeBlock.channel === 'tool_calls' && activeBlock.toolCall ? (
                           <div className="rounded-2xl bg-slate-900 text-slate-100 p-4 font-mono text-xs space-y-2">
@@ -611,11 +751,9 @@ export default function ExperimentPlayerOverlay({
                               <span>{activeBlock.toolCall.function?.name || 'tool_call'}</span>
                             </div>
                             <pre className="whitespace-pre-wrap break-all text-slate-200 leading-relaxed">
-                              {JSON.stringify(
-                                activeBlock.toolCall.function?.arguments ?? activeBlock.toolCall,
-                                null,
-                                2,
-                              )}
+                              {phase === 'block_streaming'
+                                ? streamedText
+                                : getBlockDisplayText(activeBlock)}
                             </pre>
                           </div>
                         ) : (
@@ -626,7 +764,7 @@ export default function ExperimentPlayerOverlay({
                                 : 'text-lg sm:text-xl font-medium text-slate-900 dark:text-white'
                             }`}
                           >
-                            {activeBlock.text}
+                            {phase === 'block_streaming' ? streamedText : activeBlock.text}
                           </p>
                         )}
                       </motion.div>
@@ -663,10 +801,16 @@ export default function ExperimentPlayerOverlay({
                   </AnimatePresence>
                 </div>
 
-                <div className="mt-4 shrink-0 h-1 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  aria-hidden={!showBlockProgressBar}
+                  data-testid="block-wait-progress"
+                  className={`mt-4 shrink-0 h-1 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden transition-opacity duration-150 ${
+                    showBlockProgressBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                  }`}
+                >
                   <div
                     className={`h-full transition-[width] duration-75 ${blockProgressToneClass}`}
-                    style={{ width: `${phase === 'block_playing' ? progress.ratio * 100 : 0}%` }}
+                    style={{ width: `${showBlockProgressBar ? progress.ratio * 100 : 0}%` }}
                   />
                 </div>
               </motion.div>

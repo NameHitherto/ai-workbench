@@ -46,6 +46,8 @@ hide_control_tokens = true
 question_seconds = 10
 block_seconds = 5
 interval_seconds = 5
+tokens_per_second = 20
+post_stream_wait_seconds = 2
 ```
 
 - `inference_config` 相对实验 TOML 所在目录解析。`item_ids` 使用 `benchmark_item.id`，必须为非空、互不重复的正整数列表。顺序决定题组顺序。每次准备实验时重新加载配置，准备完成后使用冻结的题组、提示词及推理参数。
@@ -53,7 +55,7 @@ interval_seconds = 5
 - `incremental` 在边界确定后立即发块。`after_completion` 在整轮成功后统一切分并连续发出。两者都按原始流记录 Ollama 响应，复用相同段落规则。
 - `paragraph` 按空行分段，兼容 LF、CRLF 和仅含空格或制表符的空行。保留段内单换行，去除段首尾空白。通道切换、正常结束时输出剩余非空段落。超长段落不截断，异常时不发送未完成的尾段。
 - `hide_control_tokens` 仅隐藏展示文本中的[已知控制标记](../src/benchmark/responses/filters.py)，如 `<think>`、`</think>` 和 `<|im_end|>`。工具调用按完整对象展示，参数保留原值。
-- 三项展示时间均为正数，单位为秒（`interval_seconds` 为每道任务展示前的静默休息准备秒数，包含点击开始实验后的首题前准备与题间过渡）。服务只返回时长并计算单题内时间指标，播放与静默准备由前端控制。
+- 各项展示时间与输出速率均为正数（时间单位为秒，`tokens_per_second` 单位为 token/秒；`interval_seconds` 为每道任务展示前的静默休息准备秒数，包含点击开始实验后的首题前准备与题间过渡；`tokens_per_second` 与 `post_stream_wait_seconds` 供前端流式输出范式控制逐 token 打印速率与打印完成后的停留秒数）。服务只返回配置并按整块停留基准计算单题内时间指标，具体播放范式与静默准备由前端控制。
 
 ## HTTP 契约
 
@@ -79,7 +81,7 @@ interval_seconds = 5
     "status": "READY",
     "health": {"database":"UP","dataset":"READY","ollama":"UP","model":"AVAILABLE","preload":"READY"},
     "model": {"name":"qwen3.5:9b","digest":"sample-digest","preloadMs":10236.5},
-    "playback": {"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5},
+    "playback": {"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5,"tokensPerSecond":20,"postStreamWaitSeconds":2},
     "items": [{
       "itemId":101,"task":"MRC","language":"zh","context":"材料",
       "question":"选择一项","options":["甲","乙"],"status":"PENDING",
@@ -182,7 +184,7 @@ try {
     "config":{
       "experiment":{"name":"demo","itemIds":[101],"inferenceConfig":"../direct.toml"},
       "response":{"mode":"incremental","channels":["thinking","content","tool_calls"],"strategy":"paragraph","hideControlTokens":true},
-      "playback":{"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5},
+      "playback":{"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5,"tokensPerSecond":20,"postStreamWaitSeconds":2},
       "agent":{"name":"direct","prompt":"logiqa2"},
       "model":{"name":"qwen3.5:9b","temperature":0,"seed":42,"numPredict":12288,"think":null},
       "runtime":{"timeoutSeconds":300,"stream":true,"maxRetries":0},
@@ -190,7 +192,7 @@ try {
     },
     "model":{"name":"qwen3.5:9b","digest":"sample-digest","version":"test","url":"http://127.0.0.1:11434","preloadMs":10236.5,"show":{}},
     "templates":{"MRC_zh":{"system":"选择一项","user":"{context}\n{question}\n{options}"}},
-    "playback":{"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5},
+    "playback":{"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5,"tokensPerSecond":20,"postStreamWaitSeconds":2},
     "items":[{
       "itemId":101,"status":"SUCCEEDED","task":"MRC","language":"zh",
       "startedAt":"2026-12-16T10:00:01Z","finishedAt":"2026-12-16T10:00:01.850Z","error":null,

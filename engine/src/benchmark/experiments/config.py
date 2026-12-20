@@ -24,6 +24,8 @@ class Playback(Settings):
     question_seconds: float = Field(default=10, gt=0)
     block_seconds: float = Field(default=5, gt=0)
     interval_seconds: float = Field(default=5, gt=0)
+    tokens_per_second: float = Field(default=20, gt=0)
+    post_stream_wait_seconds: float = Field(default=2, gt=0)
 
 
 class ExperimentSettings(Settings):

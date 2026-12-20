@@ -18,10 +18,14 @@ export type ExperimentHealthStage =
 
 export type ExperimentHealthMap = Partial<Record<ExperimentHealthComponent, string>>;
 
+export type ExperimentParadigm = 'block_hold' | 'sse_stream';
+
 export interface ExperimentPlaybackInfo {
   questionSeconds: number;
   blockSeconds: number;
   intervalSeconds: number;
+  tokensPerSecond: number;
+  postStreamWaitSeconds: number;
 }
 
 export interface PreparedModelInfo {

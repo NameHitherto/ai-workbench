@@ -4,6 +4,7 @@ import {
   CircleDashed,
   Clock,
   Cpu,
+  Layers,
   ListOrdered,
   Loader2,
   Maximize2,
@@ -11,15 +12,18 @@ import {
   RotateCcw,
   StopCircle,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import type {
   ExperimentHealthMap,
+  ExperimentParadigm,
   PreparedExperiment,
 } from '../../types/benchmarkExperiment';
 import { formatLanguageLabel } from './benchmarkHelpers';
 import {
   buildHealthCheckStages,
   formatDurationMs,
+  resolvePlaybackConfig,
 } from './experimentHelpers';
 
 export interface PrepareFailureState {
@@ -36,6 +40,8 @@ interface ExperimentPrepareCardProps {
   preparing: boolean;
   resolvingConflict: boolean;
   cancellingPrepared: boolean;
+  selectedParadigm: ExperimentParadigm;
+  onSelectParadigm: (paradigm: ExperimentParadigm) => void;
   onStartExperiment: () => void;
   onResolveConflictAndRetry: (activeRunId: string) => void;
   onCancelPrepared: (runId: string) => void;
@@ -47,6 +53,8 @@ export default function ExperimentPrepareCard({
   preparing,
   resolvingConflict,
   cancellingPrepared,
+  selectedParadigm,
+  onSelectParadigm,
   onStartExperiment,
   onResolveConflictAndRetry,
   onCancelPrepared,
@@ -158,7 +166,7 @@ export default function ExperimentPrepareCard({
   }
 
   const stages = buildHealthCheckStages(prepared.health);
-  const intervalSeconds = prepared.playback.intervalSeconds ?? 5;
+  const playback = resolvePlaybackConfig(prepared.playback);
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-emerald-200/90 dark:border-emerald-800/60 p-6 shadow-sm space-y-6">
@@ -228,7 +236,94 @@ export default function ExperimentPrepareCard({
         ))}
       </div>
 
-      {/* 模型指标与冻结播放时序 N / M / O */}
+      {/* 实验范式选择 */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            选择实验展示范式
+          </span>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label="选择实验展示范式"
+          className="grid grid-cols-1 md:grid-cols-2 gap-3"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={selectedParadigm === 'block_hold'}
+            disabled={cancellingPrepared}
+            onClick={() => onSelectParadigm('block_hold')}
+            className={`text-left rounded-xl border p-4 transition-all flex items-start gap-3 disabled:opacity-50 cursor-pointer ${
+              selectedParadigm === 'block_hold'
+                ? 'bg-primary-50/50 dark:bg-primary-950/25 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/70 hover:border-primary-300 dark:hover:border-primary-700'
+            }`}
+          >
+            <div
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                selectedParadigm === 'block_hold'
+                  ? 'bg-primary-600 text-white'
+                  : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Layers className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  整块停留范式
+                </span>
+                <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                  原有范式
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                响应块整段直接呈现，每块固定停留 {playback.blockSeconds} 秒后切换下一块
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={selectedParadigm === 'sse_stream'}
+            disabled={cancellingPrepared}
+            onClick={() => onSelectParadigm('sse_stream')}
+            className={`text-left rounded-xl border p-4 transition-all flex items-start gap-3 disabled:opacity-50 cursor-pointer ${
+              selectedParadigm === 'sse_stream'
+                ? 'bg-primary-50/50 dark:bg-primary-950/25 border-primary-500 ring-2 ring-primary-500/20 shadow-xs'
+                : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/70 hover:border-primary-300 dark:hover:border-primary-700'
+            }`}
+          >
+            <div
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                selectedParadigm === 'sse_stream'
+                  ? 'bg-primary-600 text-white'
+                  : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Zap className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  流式输出范式
+                </span>
+                <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-emerald-100/80 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                  模拟 SSE
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                按 {playback.tokensPerSecond} tok/s 逐 token 打印响应块文本，打印完成后等待{' '}
+                {playback.postStreamWaitSeconds} 秒
+              </p>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* 模型指标与冻结播放时序参数 */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
         <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -249,32 +344,69 @@ export default function ExperimentPrepareCard({
             <Clock className="w-3.5 h-3.5 text-indigo-500" />
             <span>实验播放时序协议（服务端冻结参数）</span>
           </div>
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
-                题目中心展示 (N)
-              </span>
-              <span className="text-sm font-bold text-slate-900 dark:text-white">
-                {prepared.playback.questionSeconds} 秒
-              </span>
+          {selectedParadigm === 'block_hold' ? (
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
+                  题目中心展示 (N)
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white">
+                  {playback.questionSeconds} 秒
+                </span>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
+                  单块响应停留 (M)
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white">
+                  {playback.blockSeconds} 秒
+                </span>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
+                  题前休息准备 (O)
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white">
+                  {playback.intervalSeconds} 秒
+                </span>
+              </div>
             </div>
-            <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
-                单块响应停留 (M)
-              </span>
-              <span className="text-sm font-bold text-slate-900 dark:text-white">
-                {prepared.playback.blockSeconds} 秒
-              </span>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
+                  题目中心展示 (N)
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white">
+                  {playback.questionSeconds} 秒
+                </span>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
+                  流式输出速率
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white">
+                  {playback.tokensPerSecond} tok/s
+                </span>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
+                  打印后等待
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white">
+                  {playback.postStreamWaitSeconds} 秒
+                </span>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
+                  题前休息准备 (O)
+                </span>
+                <span className="text-sm font-bold text-slate-900 dark:text-white">
+                  {playback.intervalSeconds} 秒
+                </span>
+              </div>
             </div>
-            <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
-                题前休息准备 (O)
-              </span>
-              <span className="text-sm font-bold text-slate-900 dark:text-white">
-                {intervalSeconds} 秒
-              </span>
-            </div>
-          </div>
+          )}
         </div>
       </div>
 

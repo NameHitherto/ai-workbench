@@ -4,6 +4,7 @@ import type {
   ExperimentConfigSnapshot,
   ExperimentHealthComponent,
   ExperimentHealthMap,
+  ExperimentPlaybackInfo,
   ExperimentRunStatus,
   ExperimentTaskStatus,
   ExperimentTemplatePair,
@@ -187,6 +188,46 @@ export function formatThroughput(tps: number | null | undefined): string {
     return '—';
   }
   return `${tps.toFixed(1)} tok/s`;
+}
+
+export interface ResolvedPlaybackConfig {
+  questionSeconds: number;
+  blockSeconds: number;
+  intervalSeconds: number;
+  tokensPerSecond: number;
+  postStreamWaitSeconds: number;
+}
+
+export function resolvePlaybackConfig(
+  playback: Partial<ExperimentPlaybackInfo> | null | undefined,
+): ResolvedPlaybackConfig {
+  const positiveOr = (value: number | undefined, fallback: number): number =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+
+  return {
+    questionSeconds: positiveOr(playback?.questionSeconds, 10),
+    blockSeconds: positiveOr(playback?.blockSeconds, 5),
+    intervalSeconds: positiveOr(playback?.intervalSeconds, 5),
+    tokensPerSecond: positiveOr(playback?.tokensPerSecond, 20),
+    postStreamWaitSeconds: positiveOr(playback?.postStreamWaitSeconds, 2),
+  };
+}
+
+export function getBlockDisplayText(block: ExperimentBlockEvent): string {
+  if (block.channel === 'tool_calls' && block.toolCall) {
+    return JSON.stringify(block.toolCall.function?.arguments ?? block.toolCall, null, 2);
+  }
+  return block.text;
+}
+
+const STREAM_TOKEN_REGEX =
+  /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|[\u3000-\u303F\uFF00-\uFFEF]|(?:(?!\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|[\u3000-\u303F\uFF00-\uFFEF])\p{L})+|(?:(?![\u3000-\u303F\uFF00-\uFFEF])\p{N})+|\s+|[^\p{L}\p{N}\s\u3000-\u303F\uFF00-\uFFEF]+|./gus;
+
+export function tokenizeForSimulatedStream(text: string): string[] {
+  if (!text) {
+    return [];
+  }
+  return text.match(STREAM_TOKEN_REGEX) ?? [text];
 }
 
 function decodeBase64ToBytes(base64Text: string): Uint8Array {

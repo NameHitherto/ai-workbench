@@ -8,7 +8,10 @@ import {
   decodeRawResponse,
   formatDurationMs,
   formatOllamaNs,
+  getBlockDisplayText,
   matchesTrajectorySearch,
+  resolvePlaybackConfig,
+  tokenizeForSimulatedStream,
 } from './experimentHelpers.ts';
 
 test('五阶段健康检查在全绿与中途失败时准确映射节点状态', () => {
@@ -182,4 +185,77 @@ test('buildTaskTrajectoryModel 构建三泳道时间线、TTFT 双段比例、�
   const thinkingRecord = model.allRecords[3];
   assert.equal(matchesTrajectorySearch(thinkingRecord, '全称命题'), true);
   assert.equal(matchesTrajectorySearch(thinkingRecord, '不存在的词'), false);
+});
+
+test('tokenizeForSimulatedStream 按混合分词规则切分且无损还原原始文本', () => {
+  assert.deepEqual(tokenizeForSimulatedStream(''), []);
+  assert.deepEqual(tokenizeForSimulatedStream('答案：A'), ['答', '案', '：', 'A']);
+  assert.deepEqual(tokenizeForSimulatedStream('选A还是选B'), ['选', 'A', '还', '是', '选', 'B']);
+
+  const mixed = 'Step 12: LogiQA2.0基准测试 -> 答案是B。\n  下一行 🚀!';
+  const tokens = tokenizeForSimulatedStream(mixed);
+  assert.equal(tokens.join(''), mixed);
+  assert.ok(tokens.includes('Step'));
+  assert.ok(tokens.includes('12'));
+  assert.ok(tokens.includes('LogiQA'));
+  assert.ok(tokens.includes('基'));
+  assert.ok(tokens.includes('准'));
+
+  const toolText = getBlockDisplayText({
+    type: 'block',
+    itemId: 101,
+    round: 1,
+    blockIndex: 1,
+    channel: 'tool_calls',
+    text: 'lookup(x)',
+    charCount: 9,
+    readyMs: 100,
+    intervalMs: null,
+    toolCall: { function: { name: 'lookup', arguments: { key: '逻辑' } } },
+  });
+  assert.equal(tokenizeForSimulatedStream(toolText).join(''), toolText);
+  assert.ok(toolText.includes('"逻辑"'));
+});
+
+test('resolvePlaybackConfig 对完整配置和缺失新字段的旧配置安全归一化', () => {
+  assert.deepEqual(resolvePlaybackConfig(undefined), {
+    questionSeconds: 10,
+    blockSeconds: 5,
+    intervalSeconds: 5,
+    tokensPerSecond: 20,
+    postStreamWaitSeconds: 2,
+  });
+
+  assert.deepEqual(
+    resolvePlaybackConfig({
+      questionSeconds: 8,
+      blockSeconds: 4,
+      intervalSeconds: 3,
+      tokensPerSecond: 32,
+      postStreamWaitSeconds: 1.5,
+    }),
+    {
+      questionSeconds: 8,
+      blockSeconds: 4,
+      intervalSeconds: 3,
+      tokensPerSecond: 32,
+      postStreamWaitSeconds: 1.5,
+    },
+  );
+
+  assert.deepEqual(
+    resolvePlaybackConfig({
+      questionSeconds: 6,
+      blockSeconds: 3,
+      tokensPerSecond: 0,
+      postStreamWaitSeconds: -1,
+    }),
+    {
+      questionSeconds: 6,
+      blockSeconds: 3,
+      intervalSeconds: 5,
+      tokensPerSecond: 20,
+      postStreamWaitSeconds: 2,
+    },
+  );
 });

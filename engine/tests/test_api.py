@@ -171,6 +171,8 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
             "questionSeconds": 10,
             "blockSeconds": 5,
             "intervalSeconds": 5,
+            "tokensPerSecond": 20,
+            "postStreamWaitSeconds": 2,
         }
         assert not env.requests
         prefix = BASE + "/" + data["runId"]
@@ -212,6 +214,8 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
             "questionSeconds": 10,
             "blockSeconds": 5,
             "intervalSeconds": 5,
+            "tokensPerSecond": 20,
+            "postStreamWaitSeconds": 2,
         }
         legacy_cfg = env.root / "logiqa2" / data["runId"] / "config.json"
         saved_cfg = json.loads(legacy_cfg.read_bytes())
@@ -221,6 +225,8 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
             "questionSeconds": 10,
             "blockSeconds": 5,
             "intervalSeconds": 5,
+            "tokensPerSecond": 20,
+            "postStreamWaitSeconds": 2,
         }
         assert trace["benchmark"] == finished["benchmark"] == "logiqa2"
         assert trace["items"][0]["options"] == data["items"][0]["options"] == ["甲", "乙"]
@@ -568,3 +574,28 @@ def test_after_completion_and_frozen_prompt(env, monkeypatch):
         assert [e["channel"] for e in stream if e["type"] == "block"] == ["content"]
         assert stream[-2]["thinking"].startswith("<think>")
         assert stream[-2]["toolCalls"] == [TOOL]
+
+
+def test_custom_and_invalid_streaming_playback_settings(env):
+    base_toml = env.path.read_text()
+    env.path.write_text(
+        base_toml
+        + "[playback]\nquestion_seconds=8\nblock_seconds=4\ninterval_seconds=3\n"
+        + "tokens_per_second=35.5\npost_stream_wait_seconds=1.5\n"
+    )
+    with TestClient(env.app) as client:
+        prepared = prepare(client)
+        assert prepared["playback"] == {
+            "questionSeconds": 8,
+            "blockSeconds": 4,
+            "intervalSeconds": 3,
+            "tokensPerSecond": 35.5,
+            "postStreamWaitSeconds": 1.5,
+        }
+        client.post(f"{BASE}/{prepared['runId']}/finish").raise_for_status()
+
+        for invalid_field in ("tokens_per_second=0", "post_stream_wait_seconds=-1"):
+            env.path.write_text(base_toml + f"[playback]\n{invalid_field}\n")
+            res = client.post(PREPARE)
+            assert res.status_code == 422
+            assert res.json()["data"]["stage"] == "config"
