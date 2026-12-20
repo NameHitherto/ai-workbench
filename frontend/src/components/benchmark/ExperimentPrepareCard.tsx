@@ -11,6 +11,7 @@ import {
   Play,
   RotateCcw,
   StopCircle,
+  Timer,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -42,6 +43,8 @@ interface ExperimentPrepareCardProps {
   cancellingPrepared: boolean;
   selectedParadigm: ExperimentParadigm;
   onSelectParadigm: (paradigm: ExperimentParadigm) => void;
+  showBlockWaitProgress: boolean;
+  onToggleBlockWaitProgress: (show: boolean) => void;
   onStartExperiment: () => void;
   onResolveConflictAndRetry: (activeRunId: string) => void;
   onCancelPrepared: (runId: string) => void;
@@ -55,6 +58,8 @@ export default function ExperimentPrepareCard({
   cancellingPrepared,
   selectedParadigm,
   onSelectParadigm,
+  showBlockWaitProgress,
+  onToggleBlockWaitProgress,
   onStartExperiment,
   onResolveConflictAndRetry,
   onCancelPrepared,
@@ -319,6 +324,48 @@ export default function ExperimentPrepareCard({
                 {playback.postStreamWaitSeconds} 秒
               </p>
             </div>
+          </button>
+        </div>
+
+        {/* 响应块等待进度条显隐开关（默认隐藏） */}
+        <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-800/50 px-4 py-3 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+              <Timer className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  显示响应块等待进度条
+                </span>
+                <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                  默认隐藏
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                开启后在响应块停留等待阶段显示卡片底部的倒计时进度条
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-label="显示响应块等待进度条"
+            aria-checked={showBlockWaitProgress}
+            disabled={cancellingPrepared}
+            onClick={() => onToggleBlockWaitProgress(!showBlockWaitProgress)}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 cursor-pointer ${
+              showBlockWaitProgress
+                ? 'bg-primary-600'
+                : 'bg-slate-300 dark:bg-slate-600'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                showBlockWaitProgress ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
           </button>
         </div>
       </div>

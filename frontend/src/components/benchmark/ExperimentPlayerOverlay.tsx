@@ -42,6 +42,7 @@ interface PhaseProgress {
 interface ExperimentPlayerOverlayProps {
   experiment: PreparedExperiment;
   paradigm?: ExperimentParadigm;
+  showBlockWaitProgress?: boolean;
   onFinished: (manifest: ExperimentManifest | null, finishError?: string) => void;
 }
 
@@ -232,6 +233,7 @@ function QuestionContent({
 export default function ExperimentPlayerOverlay({
   experiment,
   paradigm = 'block_hold',
+  showBlockWaitProgress = false,
   onFinished,
 }: ExperimentPlayerOverlayProps) {
   const initialPlayback = resolvePlaybackConfig(experiment.playback);
@@ -557,8 +559,9 @@ export default function ExperimentPlayerOverlay({
     phase === 'block_playing' ||
     phase === 'block_streaming' ||
     phase === 'block_stream_waiting';
-  const showBlockProgressBar =
+  const isBlockCountdownPhase =
     phase === 'block_playing' || phase === 'block_stream_waiting';
+  const showBlockProgressBar = showBlockWaitProgress && isBlockCountdownPhase;
   const channelMeta = activeBlock ? formatBlockChannelMeta(activeBlock.channel) : null;
 
   const phaseLabel = (() => {
@@ -629,7 +632,7 @@ export default function ExperimentPlayerOverlay({
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 {phaseLabel}
               </span>
-              {(phase === 'question_center' || showBlockProgressBar) && (
+              {(phase === 'question_center' || isBlockCountdownPhase) && (
                 <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
                   {progress.remainingSeconds.toFixed(1)}s
                 </span>

@@ -35,10 +35,12 @@ export default function ExperimentEntryPanel() {
   const [prepared, setPrepared] = useState<PreparedExperiment | null>(null);
   const [prepareError, setPrepareError] = useState<PrepareFailureState | null>(null);
   const [selectedParadigm, setSelectedParadigm] = useState<ExperimentParadigm>('block_hold');
+  const [showBlockWaitProgress, setShowBlockWaitProgress] = useState(false);
 
   const [activeRun, setActiveRun] = useState<{
     experiment: PreparedExperiment;
     paradigm: ExperimentParadigm;
+    showBlockWaitProgress: boolean;
   } | null>(null);
   const [lastManifest, setLastManifest] = useState<ExperimentManifest | null>(null);
   const [finishError, setFinishError] = useState('');
@@ -119,6 +121,7 @@ export default function ExperimentEntryPanel() {
     setActiveRun({
       experiment: prepared,
       paradigm: selectedParadigm,
+      showBlockWaitProgress,
     });
     setPrepared(null);
   };
@@ -205,6 +208,8 @@ export default function ExperimentEntryPanel() {
         cancellingPrepared={cancellingPrepared}
         selectedParadigm={selectedParadigm}
         onSelectParadigm={setSelectedParadigm}
+        showBlockWaitProgress={showBlockWaitProgress}
+        onToggleBlockWaitProgress={setShowBlockWaitProgress}
         onStartExperiment={handleStartExperiment}
         onResolveConflictAndRetry={(runId) => void handleResolveConflictAndRetry(runId)}
         onCancelPrepared={(runId) => void handleCancelPrepared(runId)}
@@ -269,6 +274,7 @@ export default function ExperimentEntryPanel() {
         <ExperimentPlayerOverlay
           experiment={activeRun.experiment}
           paradigm={activeRun.paradigm}
+          showBlockWaitProgress={activeRun.showBlockWaitProgress}
           onFinished={handleExperimentFinished}
         />
       )}

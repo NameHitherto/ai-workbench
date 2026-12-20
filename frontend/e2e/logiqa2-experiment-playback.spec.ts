@@ -194,6 +194,8 @@ test('点击开始实验后，首题及后续每题展示前均先进入 interva
   expect(executedAt[0].elapsedMs).toBeGreaterThanOrEqual(650);
 
   await expect(page.getByText('题目 101 推理结论')).toBeVisible({ timeout: 3000 });
+  // 默认隐藏响应块等待进度条
+  await expect(page.getByTestId('block-wait-progress')).toHaveClass(/opacity-0/);
 
   // 第一题播放结束后再次进入题间静默休息准备，再展示第二题
   await expect(page.getByLabel('静默等待注视点')).toBeVisible({ timeout: 3000 });
@@ -362,11 +364,15 @@ test('准备就绪后可切换流式输出范式，按固定 token 速率流式�
   await page.goto('/benchmark/logiqa2?tab=experiment');
   await page.getByRole('button', { name: '实验准备' }).click();
 
-  // 默认选中整块停留范式，点击切换为流式输出范式并验证冻结参数联动展示
+  // 默认选中整块停留范式且默认隐藏响应块等待进度条；切换为流式输出范式并开启等待进度条
   const streamRadio = page.getByRole('radio', { name: /流式输出范式/ });
+  const progressSwitch = page.getByRole('switch', { name: '显示响应块等待进度条' });
   await expect(streamRadio).toHaveAttribute('aria-checked', 'false');
+  await expect(progressSwitch).toHaveAttribute('aria-checked', 'false');
   await streamRadio.click();
+  await progressSwitch.click();
   await expect(streamRadio).toHaveAttribute('aria-checked', 'true');
+  await expect(progressSwitch).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByText('流式输出速率')).toBeVisible();
   await expect(page.getByText('10 tok/s', { exact: true })).toBeVisible();
   await expect(page.getByText('打印后等待')).toBeVisible();
@@ -375,14 +381,14 @@ test('准备就绪后可切换流式输出范式，按固定 token 速率流式�
   startedAt = Date.now();
   await page.getByRole('button', { name: '开始实验' }).click();
 
-  // 进入首题流式输出阶段：验证此时仅展示了前缀，尚未一次性出现完整 8 字文本，且进度条处于隐藏状态
+  // 进入首题流式输出阶段：验证此时仅展示了前缀，尚未一次性出现完整 8 字文本，且流式打印期间进度条始终隐藏
   const streamingCard = page.locator('[data-phase="block_streaming"]');
   await expect(streamingCard).toBeVisible({ timeout: 3000 });
   await expect(streamingCard).toContainText('一');
   await expect(streamingCard).not.toContainText('一二三四五六七八');
   await expect(page.getByTestId('block-wait-progress')).toHaveClass(/opacity-0/);
 
-  // 流式打印完毕后无缝切换至等待阶段：完整文本可见，底部倒计时进度条显现
+  // 流式打印完毕后无缝切换至等待阶段：完整文本可见，已开启开关时底部倒计时进度条显现
   const waitingCard = page.locator('[data-phase="block_stream_waiting"]');
   await expect(waitingCard).toBeVisible({ timeout: 3000 });
   await expect(waitingCard).toContainText('一二三四五六七八');
