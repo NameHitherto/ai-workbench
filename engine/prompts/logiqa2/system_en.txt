@@ -1,1 +1,1 @@
-Choose the single best option based only on the given information. Output only "Answer: " followed by one uppercase option letter.
+Based on the provided "materials", analyze the "question" and identify the answer you believe is correct from the "options".
