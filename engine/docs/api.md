@@ -39,7 +39,9 @@ item_ids = [101, 102, 103]
 [response]
 channels = ["thinking", "content", "tool_calls"]
 mode = "incremental"
-strategy = "paragraph"
+strategy = "bounded_paragraph"
+min_chars = 30
+max_chars = 160
 hide_control_tokens = true
 
 [playback]
@@ -53,7 +55,10 @@ post_stream_wait_seconds = 2
 - `inference_config` 相对实验 TOML 所在目录解析。`item_ids` 使用 `benchmark_item.id`，必须为非空、互不重复的正整数列表。顺序决定题组顺序。每次准备实验时重新加载配置，准备完成后使用冻结的题组、提示词及推理参数。
 - `channels` 只控制展示块。`round_completed` 和原始轨迹仍包含所有通道。`thinking` 是 Ollama 明确返回的字段，缺失时不会从正文推断。默认提示词要求正文只给答案，因此未开启思考时可能仅产生一个答案块。
 - `incremental` 在边界确定后立即发块。`after_completion` 在整轮成功后统一切分并连续发出。两者都按原始流记录 Ollama 响应，复用相同段落规则。
-- `paragraph` 按空行分段，兼容 LF、CRLF 和仅含空格或制表符的空行。保留段内单换行，去除段首尾空白。通道切换、正常结束时输出剩余非空段落。超长段落不截断，异常时不发送未完成的尾段。
+- 两种策略都按空行识别段落，兼容 LF、CRLF 和仅含空格或制表符的空行。保留段内单换行，去除段首尾空白。切换通道或成功结束时发送剩余非空文本，失败和取消时不补发缓冲内容。
+- 示例配置启用 [`bounded_paragraph`](response-segmentation.md)。`min_chars` 和 `max_chars` 同时省略时取 30 和 160，自定义时必须成对提供正整数，满足 `max_chars >= 2 * min_chars - 1`。不符合要求时，准备接口返回 422，`data.stage` 为 `config`。
+- `bounded_paragraph` 合并短段时保留一个空行，优先在段落、句末、单换行、分句标点或词间切分。没有合适位置时按字符切开，确保文本块不超过上限。整段通道太短或空白分隔导致上下限不能同时满足时允许短块。为避免短尾，首块可能需要等待更多文字。
+- `paragraph` 每遇到空行即发出完整段落，超长段落不切分，不接受长度参数。省略 `strategy` 时使用该策略以兼容已有配置。
 - `hide_control_tokens` 仅隐藏展示文本中的[已知控制标记](../src/benchmark/responses/filters.py)，如 `<think>`、`</think>` 和 `<|im_end|>`。工具调用按完整对象展示，参数保留原值。
 - 各项展示时间与输出速率均为正数（时间单位为秒，`tokens_per_second` 单位为 token/秒；`interval_seconds` 为每道任务展示前的静默休息准备秒数，包含点击开始实验后的首题前准备与题间过渡；`tokens_per_second` 与 `post_stream_wait_seconds` 供前端流式输出范式控制逐 token 打印速率与打印完成后的停留秒数）。服务只返回配置并按整块停留基准计算单题内时间指标，具体播放范式与静默准备由前端控制。
 
@@ -102,7 +107,7 @@ data: {"type":"task_started","itemId":101}
 
 data: {"type":"round_started","itemId":101,"round":1}
 
-data: {"type":"block","itemId":101,"round":1,"blockIndex":1,"channel":"content","text":"答案：B","charCount":4,"readyMs":850,"intervalMs":null}
+data: {"type":"block","itemId":101,"round":1,"blockIndex":1,"channel":"content","text":"答案：B","charCount":4,"separatorBefore":"","splitReason":"short_channel","readyMs":850,"intervalMs":null}
 
 data: {"type":"round_completed","itemId":101,"round":1,"thinking":"","content":"答案：B","toolCalls":[],"usage":{"doneReason":"stop","firstChunkMs":600,"elapsedMs":800,"evalCount":4,"evalDuration":200000000},"timing":{"elapsedMs":850,"firstChunkMs":600,"firstBlockMs":850,"blockCount":1,"waitCount":0,"waitMs":0,"tokensPerSecond":20}}
 
@@ -119,7 +124,14 @@ data: {"type":"task_completed","itemId":101,"status":"SUCCEEDED"}
 | `task_completed` | 正常终止，继续播放队列中尚未展示的块 |
 | `error` | 失败终止，读取 `message`，不会再收到完成事件 |
 
-工具块同时提供 `text` 和 `toolCall`，后者形如 `{"function":{"name":"lookup","arguments":{"key":"x"}}}`。引擎不会调用该函数。仅将模型返回的内容当作数据展示。
+`charCount` 为 `text` 的 Unicode 码点数，包含块内换行和空格，不含块间分隔。仅 `bounded_paragraph` 文本块在 SSE 和轨迹中附带以下字段。
+
+| 字段 | 含义 |
+| --- | --- |
+| `separatorBefore` | 与前一块之间的分隔符。首块和直接续接为空串，段间为 `\n\n`，其余空白按原样保留。对同一连续通道按序拼接 `separatorBefore + text` 可还原规范化展示文本 |
+| `splitReason` | 本块结束原因。自然边界为 `paragraph`、`sentence`、`line`、`clause`、`space`，字符强切为 `hard_cut`，正常收尾为 `end`，整段通道不足下限为 `short_channel`，空白分隔冲突为 `separator_conflict` |
+
+工具块不受长度限制，同时提供 `text` 和 `toolCall`，后者形如 `{"function":{"name":"lookup","arguments":{"key":"x"}}}`。引擎不会调用该函数。仅将模型返回的内容当作数据展示。
 
 执行前重新核对模型 digest。版本变化会导致任务失败，避免使用不同版本继续同一实验。题组内可按 ID 选择待执行题，同一时间只允许一题运行。断开 SSE 将终止尚在进行的推理，该题标记为 FAILED 并保留部分轨迹。连接中断时前端可能收不到终止事件。禁止自动重试或重连同一题，可执行下一题或结束实验。
 
@@ -183,7 +195,7 @@ try {
     "summary":{"total":1,"pending":0,"running":0,"succeeded":1,"failed":0,"skipped":0},
     "config":{
       "experiment":{"name":"demo","itemIds":[101],"inferenceConfig":"../direct.toml"},
-      "response":{"mode":"incremental","channels":["thinking","content","tool_calls"],"strategy":"paragraph","hideControlTokens":true},
+      "response":{"mode":"incremental","channels":["thinking","content","tool_calls"],"strategy":"bounded_paragraph","minChars":30,"maxChars":160,"hideControlTokens":true},
       "playback":{"questionSeconds":10,"blockSeconds":5,"intervalSeconds":5,"tokensPerSecond":20,"postStreamWaitSeconds":2},
       "agent":{"name":"direct","prompt":"logiqa2"},
       "model":{"name":"qwen3.5:9b","temperature":0,"seed":42,"numPredict":12288,"think":null},
@@ -203,7 +215,7 @@ try {
         "request":{"model":"qwen3.5:9b","messages":[{"role":"system","content":"选择一项"},{"role":"user","content":"材料\n选择一项\nA. 甲\nB. 乙"}],"stream":true,"options":{"temperature":0,"seed":42,"num_predict":12288}},
         "rawResponse":{"encoding":"utf-8","data":"{\"message\":{\"role\":\"assistant\",\"content\":\"答案：B\"},\"done\":true,\"done_reason\":\"stop\",\"eval_count\":4,\"eval_duration\":200000000}\n"},
         "response":{"thinking":"","content":"答案：B","toolCalls":[]},
-        "blocks":[{"type":"block","itemId":101,"round":1,"blockIndex":1,"channel":"content","text":"答案：B","charCount":4,"readyMs":850,"intervalMs":null}],
+        "blocks":[{"type":"block","itemId":101,"round":1,"blockIndex":1,"channel":"content","text":"答案：B","charCount":4,"separatorBefore":"","splitReason":"short_channel","readyMs":850,"intervalMs":null}],
         "usage":{"doneReason":"stop","firstChunkMs":600,"elapsedMs":800,"evalCount":4,"evalDuration":200000000},
         "timing":{"elapsedMs":850,"firstChunkMs":600,"firstBlockMs":850,"blockCount":1,"waitCount":0,"waitMs":0,"tokensPerSecond":20},
         "error":null

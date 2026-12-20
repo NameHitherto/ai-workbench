@@ -86,6 +86,12 @@ class Execution:
     def emit_blocks(self, blocks: list[ResponseBlock]):
         for block in blocks:
             timing = self.clock.mark(self.clock.elapsed_ms())
+            metadata = {}
+            if block.tool_call is not None:
+                metadata["toolCall"] = block.tool_call
+            if block.separator_before is not None:
+                metadata["separatorBefore"] = block.separator_before
+                metadata["splitReason"] = block.split_reason
             self.send(
                 "block",
                 round=self.round,
@@ -93,7 +99,7 @@ class Execution:
                 text=block.text,
                 charCount=len(block.text),
                 **timing,
-                **({"toolCall": block.tool_call} if block.tool_call is not None else {}),
+                **metadata,
             )
 
     def on_graph_event(self, event: dict):

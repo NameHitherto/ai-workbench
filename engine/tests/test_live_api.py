@@ -128,6 +128,13 @@ async def run_live(path: Path, root: Path):
         for item in trace["items"]:
             (record,) = item["rounds"]
             assert record["blocks"] == streamed[item["itemId"]]
+            for block in record["blocks"]:
+                assert block["charCount"] == len(block["text"])
+                if settings.response.strategy == "bounded_paragraph" and "toolCall" not in block:
+                    assert block["charCount"] <= settings.response.max_chars
+                    assert not block["separatorBefore"].strip()
+                    if block["charCount"] < settings.response.min_chars:
+                        assert block["splitReason"] in ("short_channel", "separator_conflict")
             assert record["request"]["model"] == inference.model.name
             raw = record["rawResponse"]
             assert raw["encoding"] == "utf-8"

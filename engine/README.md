@@ -8,6 +8,12 @@
 
 服务以 `/engine/api/v1/benchmarks/{benchmark}/experiments` 为实验入口，目前仅注册 `logiqa2`。默认读取 `configs/logiqa2/experiment.toml`，可用 `--config` 指定另一份 LogiQA2 配置。前端通过 Vite 或 Nginx 同源代理访问，配置和启动方式见[同源代理](docs/api.md#前端同源代理)。
 
+## 模型输出分块
+
+[默认实验配置](configs/logiqa2/experiment.toml) 使用 `bounded_paragraph`，按 30～160 个字符生成展示块。短段合并时保留空行，长段优先在句末切开。160 是硬上限，完整短答可以不足 30 字。思考和正文独立切分，工具调用始终完整保留。限长只影响实验 API 的展示块，不改变模型输入、原始输出或评分。
+
+在 `[response]` 中成对修改 `min_chars` 和 `max_chars`，或同时省略以使用 30 和 160。要沿用原有空行分段行为，改为 `strategy = "paragraph"` 并删除两个长度参数。省略策略名的旧配置仍使用 `paragraph`。详见[分块规则与离线验证](docs/response-segmentation.md)和 [SSE 契约](docs/api.md)。
+
 ## 基准适配
 
 [LogiQA2 适配器](src/benchmark/adapters/logiqa2/adapter.py) 负责只读加载题组、冻结提示词和选择推理图。HTTP、CLI、Inspect 共用同一个 [LangGraph 图](src/benchmark/adapters/logiqa2/direct.py)。引擎统一负责预加载、实验生命周期、流式分块和轨迹存储。

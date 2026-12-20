@@ -7,7 +7,10 @@ item_ids = [101, 102, 103]
 [response]
 channels = ["thinking", "content", "tool_calls"]
 mode = "incremental"
-strategy = "paragraph"
+# 按展示字符数限长。改用 paragraph 时删除下面两个长度参数。
+strategy = "bounded_paragraph"
+min_chars = 30
+max_chars = 160
 hide_control_tokens = true
 
 [playback]

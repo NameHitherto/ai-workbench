@@ -194,6 +194,7 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
         assert [b["blockIndex"] for b in blocks] == [1, 2, 3, 4]
         assert [b["channel"] for b in blocks] == ["thinking", "thinking", "tool_calls", "content"]
         assert blocks[0]["text"] == "开始" and blocks[2]["toolCall"] == TOOL
+        assert all("separatorBefore" not in b and "splitReason" not in b for b in blocks)
         assert stream[-2]["thinking"].startswith("<think>")
         assert stream[-2]["content"] == "答案：B"
         assert stream[-2]["toolCalls"] == [TOOL]
@@ -399,13 +400,17 @@ def test_ready_waits_for_one_preload(env, monkeypatch):
     asyncio.run(check())
 
 
-def test_failed_response_preserves_bytes_without_flushing_tail(env):
+@pytest.mark.parametrize("mode", [None, "incremental", "after_completion"])
+def test_failed_response_preserves_bytes_without_flushing_tail(env, mode):
+    if mode:
+        with env.path.open("a") as file:
+            file.write(f'[response]\nstrategy="bounded_paragraph"\nmode="{mode}"\n')
     env.tail = b"\xff"
     with TestClient(env.app) as client:
         run = prepare(client)
         prefix = BASE + "/" + run["runId"]
         stream = events(client.post(prefix + "/items/7/execute"))
-        assert [e["text"] for e in stream if e["type"] == "block"] == ["开始"]
+        assert [e["text"] for e in stream if e["type"] == "block"] == ([] if mode else ["开始"])
         assert stream[-1]["type"] == "error"
         env.digest = "different"
         assert events(client.post(prefix + "/items/4/execute"))[-1]["type"] == "error"
@@ -454,7 +459,12 @@ def test_startup_recovers_abandoned_run(env):
 
 
 @pytest.mark.parametrize("action", ["disconnect", "finish", "complete"])
-def test_live_stream_stops_upstream_and_never_replays(env, action):
+@pytest.mark.parametrize("bounded", [True, False])
+def test_live_stream_stops_upstream_and_never_replays(env, action, bounded):
+    if bounded:
+        with env.path.open("a") as file:
+            file.write('[response]\nstrategy="bounded_paragraph"\nmin_chars=2\nmax_chars=6\n')
+
     async def test():
         env.pause = True
         app = env.app
@@ -574,6 +584,49 @@ def test_after_completion_and_frozen_prompt(env, monkeypatch):
         assert [e["channel"] for e in stream if e["type"] == "block"] == ["content"]
         assert stream[-2]["thinking"].startswith("<think>")
         assert stream[-2]["toolCalls"] == [TOOL]
+
+
+@pytest.mark.parametrize("mode", ["incremental", "after_completion"])
+def test_bounded_blocks_match_trace_and_leave_original_response_intact(env, mode):
+    with env.path.open("a") as file:
+        file.write(f'[response]\nstrategy="bounded_paragraph"\nmode="{mode}"\n')
+    extra = "甲" * 50 + "\r\n \t\r\n" + "乙" * 161
+    env.tail = chunk(thinking=extra) + env.tail
+    with TestClient(env.app) as client:
+        prefix = BASE + "/" + prepare(client)["runId"]
+        env.path.write_text("invalid")
+        stream = events(client.post(prefix + "/items/7/execute"))
+        blocks = [e for e in stream if e["type"] == "block"]
+        assert [b["blockIndex"] for b in blocks] == [1, 2, 3, 4, 5]
+        assert [b.get("splitReason") for b in blocks] == [
+            "paragraph",
+            "hard_cut",
+            "end",
+            None,
+            "short_channel",
+        ]
+        assert [b.get("separatorBefore") for b in blocks] == ["", "\n\n", "", None, ""]
+        assert [b["charCount"] for b in blocks] == [58, 131, 30, len(blocks[3]["text"]), 4]
+        assert blocks[3]["toolCall"] == TOOL
+        assert stream[-2]["thinking"] == "<think>开始\n\n还没结束" + extra
+        assert stream[-2]["timing"]["blockCount"] == len(blocks)
+        client.post(prefix + "/finish").raise_for_status()
+        trace = client.get(BASE + "/latest/trace").json()["data"]
+        assert trace["config"]["response"]["minChars"] == 30
+        assert trace["config"]["response"]["maxChars"] == 160
+        record = trace["items"][0]["rounds"][0]
+        assert record["blocks"] == blocks
+        assert record["rawResponse"]["data"].encode() == FIRST + env.tail
+
+
+def test_invalid_bounded_limits_fail_before_database_or_model_access(env):
+    with env.path.open("a") as file:
+        file.write('[response]\nstrategy="bounded_paragraph"\nmin_chars=30\nmax_chars=58\n')
+    with TestClient(env.app) as client:
+        res = client.post(PREPARE)
+        assert res.status_code == 422
+        assert res.json()["data"]["stage"] == "config"
+        assert not env.calls
 
 
 def test_custom_and_invalid_streaming_playback_settings(env):

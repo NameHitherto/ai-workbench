@@ -17,6 +17,8 @@ class ResponseBlock:
     channel: Channel
     text: str
     tool_call: dict | None = None
+    separator_before: str | None = None
+    split_reason: str | None = None
 
 
 def normalize(event: dict) -> ResponseEvent:
