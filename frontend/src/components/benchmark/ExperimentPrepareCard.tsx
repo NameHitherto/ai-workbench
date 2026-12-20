@@ -268,7 +268,7 @@ export default function ExperimentPrepareCard({
             </div>
             <div className="rounded-lg bg-white dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
               <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
-                题间静默等待 (O)
+                题前休息准备 (O)
               </span>
               <span className="text-sm font-bold text-slate-900 dark:text-white">
                 {intervalSeconds} 秒

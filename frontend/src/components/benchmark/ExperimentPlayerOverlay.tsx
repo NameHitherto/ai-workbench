@@ -150,12 +150,16 @@ export default function ExperimentPlayerOverlay({
   experiment,
   onFinished,
 }: ExperimentPlayerOverlayProps) {
+  const initialIntervalSeconds = experiment.playback.intervalSeconds ?? 5;
   const [currentIndex, setCurrentIndex] = useState(0);
   const [currentItem, setCurrentItem] = useState<LogiQa2PreparedItem>(experiment.items[0]);
-  const [phase, setPhase] = useState<PlaybackPhase>('question_center');
+  const [phase, setPhase] = useState<PlaybackPhase>('silent_interval');
   const [activeBlock, setActiveBlock] = useState<ExperimentBlockEvent | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<PhaseProgress>({ remainingSeconds: 0, ratio: 0 });
+  const [progress, setProgress] = useState<PhaseProgress>({
+    remainingSeconds: initialIntervalSeconds,
+    ratio: 0,
+  });
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(document.fullscreenElement));
   const [interrupting, setInterrupting] = useState(false);
   const [headerVisible, setHeaderVisible] = useState(false);
@@ -272,6 +276,14 @@ export default function ExperimentPlayerOverlay({
         setCurrentItem(item);
         setActiveBlock(null);
         setTaskError(null);
+
+        // 0. 每道任务展示前先进入纯净静默休息准备 O 秒（首题前为开场准备，后续题前为题间过渡）
+        setPhase('silent_interval');
+        const restCompleted = await sleepWithProgress(intervalMs, signal, setProgress);
+        if (!restCompleted) {
+          break;
+        }
+
         setPhase('question_center');
 
         const blockQueue: ExperimentBlockEvent[] = [];
@@ -383,17 +395,6 @@ export default function ExperimentPlayerOverlay({
         if (signal.aborted) {
           break;
         }
-
-        // 3. 若还有下一任务，进入纯净静默等待 O 秒后再接入下一任务
-        if (idx < queue.length - 1) {
-          setActiveBlock(null);
-          setTaskError(null);
-          setPhase('silent_interval');
-          const restCompleted = await sleepWithProgress(intervalMs, signal, setProgress);
-          if (!restCompleted) {
-            break;
-          }
-        }
       }
 
       // 结束或提前中断实验，通知引擎收尾落盘
@@ -436,7 +437,7 @@ export default function ExperimentPlayerOverlay({
       case 'task_error':
         return '单题异常';
       case 'silent_interval':
-        return '静默过渡';
+        return '静默休息准备';
       case 'finishing':
         return '正在结束实验';
     }
@@ -528,7 +529,7 @@ export default function ExperimentPlayerOverlay({
 
       {/* 主视觉舞台 */}
       {isSilent ? (
-        /* 题间纯净静默等待 O 秒：仅保留极简底色与中心注视点 */
+        /* 题前/题间纯净静默休息准备 O 秒：仅保留极简底色与中心注视点 */
         <main className="flex-1 flex items-center justify-center relative">
           <span
             aria-label="静默等待注视点"
