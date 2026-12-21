@@ -1,12 +1,76 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type {
+  ExperimentBlockEvent,
+  ExperimentManifest,
+  PreparedExperiment,
+} from '../../types/benchmarkExperiment.ts';
 import {
+  buildReviewRequestItems,
   DEFAULT_TRIGGER_BINDING,
+  ExperimentSessionRecorder,
   isForbiddenTriggerKeyCode,
   matchesGamepadButton,
   matchesKeyboardTrigger,
 } from './experimentSessionRecorder.ts';
+
+function createSamplePreparedExperiment(): PreparedExperiment {
+  return {
+    runId: '0123456789abcdef0123456789abcdef',
+    benchmark: 'logiqa2',
+    status: 'READY',
+    health: {
+      database: 'UP',
+      dataset: 'READY',
+      ollama: 'UP',
+      model: 'AVAILABLE',
+      preload: 'READY',
+    },
+    model: {
+      name: 'qwen3.5:9b',
+      digest: 'digest-123',
+      preloadMs: 120,
+    },
+    playback: {
+      questionSeconds: 5,
+      blockSeconds: 3,
+      intervalSeconds: 2,
+      tokensPerSecond: 20,
+      postStreamWaitSeconds: 1.5,
+    },
+    items: [
+      {
+        itemId: 101,
+        task: 'MRC',
+        language: 'zh',
+        context: '甲和乙中只有乙到场。',
+        question: '谁到场了？',
+        options: ['甲', '乙'],
+        status: 'PENDING',
+        datasetId: 1,
+        split: 'dev',
+        sourceId: 'q-101',
+        itemHash: 'ih-101',
+        datasetHash: 'dh-1',
+      },
+      {
+        itemId: 102,
+        task: 'NLI',
+        language: 'en',
+        context: 'All engineers write tests.',
+        question: 'Alice writes tests if she is an engineer.',
+        options: ['entailed', 'not entailed'],
+        status: 'PENDING',
+        datasetId: 2,
+        split: 'test',
+        sourceId: 'q-102',
+        itemHash: 'ih-102',
+        datasetHash: 'dh-2',
+      },
+    ],
+  };
+}
 
 test('触发键匹配：支持物理键码匹配、忽略长按 repeat、拦截 Escape 系统键及手柄按钮匹配', () => {
   assert.equal(isForbiddenTriggerKeyCode('Escape', 'Escape'), true);
@@ -35,4 +99,203 @@ test('触发键匹配：支持物理键码匹配、忽略长按 repeat、拦截 
     }),
     true,
   );
+});
+
+test('时钟对齐记录器：精确记录实验全节点、静默休息按键隔离、题内锁定不认可', () => {
+  let monoNow = 1000;
+  const originEpoch = 1_766_230_000_000;
+  const recorder = new ExperimentSessionRecorder({
+    experiment: createSamplePreparedExperiment(),
+    paradigm: 'sse_stream',
+    showBlockWaitProgress: false,
+    triggerBinding: DEFAULT_TRIGGER_BINDING,
+    initialParticipantId: 'sub-07',
+    clock: {
+      nowMono: () => monoNow,
+      nowEpoch: () => originEpoch + monoNow,
+      timeOrigin: originEpoch,
+      timeZone: 'Asia/Shanghai',
+      utcOffsetMinutes: 480,
+    },
+  });
+
+  recorder.startExperiment();
+
+  // 第 1 题：静默休息 2000ms (期间按下一次延迟按键，不应将第 1 题标为不认可)
+  recorder.beginRest(0);
+  monoNow = 1016;
+  recorder.markRestPainted(0, 1016);
+  monoNow = 1500;
+  const restPress = recorder.recordTriggerPress({
+    source: 'keyboard',
+    code: 'Space',
+    keyOrButton: ' ',
+    label: 'Space（空格键）',
+  });
+  assert.equal(restPress.mappedItemId, null);
+  assert.equal(restPress.contextItemId, 101);
+
+  monoNow = 3016;
+  recorder.endRest(0);
+  recorder.markItemExecutionRequested(101);
+  recorder.beginQuestionCenter(101);
+  monoNow = 3032;
+  recorder.markQuestionPainted(101, 3032);
+
+  const block101_1: ExperimentBlockEvent = {
+    type: 'block',
+    itemId: 101,
+    round: 1,
+    blockIndex: 1,
+    channel: 'thinking',
+    text: '先看谁在场',
+    charCount: 5,
+    readyMs: 400,
+    intervalMs: null,
+  };
+  const block101_2: ExperimentBlockEvent = {
+    type: 'block',
+    itemId: 101,
+    round: 1,
+    blockIndex: 2,
+    channel: 'content',
+    text: '因此答案选 A。',
+    charCount: 8,
+    readyMs: 700,
+    intervalMs: 300,
+  };
+
+  monoNow = 3400;
+  recorder.recordSseEvent({ type: 'task_started', itemId: 101 });
+  recorder.recordSseEvent({ type: 'round_started', itemId: 101, round: 1 });
+  recorder.recordSseEvent(block101_1);
+  monoNow = 3700;
+  recorder.recordSseEvent(block101_2);
+  recorder.recordSseEvent({
+    type: 'round_completed',
+    itemId: 101,
+    round: 1,
+    thinking: '先看谁在场',
+    content: '因此答案选 A。',
+    toolCalls: [],
+    usage: { doneReason: 'stop', firstChunkMs: 120, elapsedMs: 680 },
+    timing: {
+      elapsedMs: 700,
+      firstChunkMs: 120,
+      firstBlockMs: 400,
+      blockCount: 2,
+      waitCount: 0,
+      waitMs: 0,
+      tokensPerSecond: 25,
+    },
+  });
+  recorder.recordSseEvent({ type: 'task_completed', itemId: 101, status: 'SUCCEEDED' });
+
+  monoNow = 8032;
+  recorder.endQuestionCenter(101);
+
+  // 播放第 101 题两个响应块（被试全程未按触发键 -> participantCorrect 保持 true）
+  recorder.beginBlockDisplay(block101_1, 'block_streaming');
+  monoNow = 8048;
+  recorder.markBlockPainted(block101_1, 8048);
+  monoNow = 8300;
+  recorder.markBlockStreamCompleted(block101_1);
+  monoNow = 9800;
+  recorder.endBlockDisplay(block101_1);
+
+  recorder.beginBlockDisplay(block101_2, 'block_streaming');
+  monoNow = 9816;
+  recorder.markBlockPainted(block101_2, 9816);
+  monoNow = 10200;
+  recorder.markBlockStreamCompleted(block101_2);
+  monoNow = 11700;
+  recorder.endBlockDisplay(block101_2);
+
+  // 第 2 题：被试在响应块播放期间连续按两次手柄触发键 -> 锁定 participantCorrect = false
+  recorder.beginRest(1);
+  monoNow = 13700;
+  recorder.endRest(1);
+  recorder.markItemExecutionRequested(102);
+  recorder.beginQuestionCenter(102);
+  monoNow = 13716;
+  recorder.markQuestionPainted(102, 13716);
+  recorder.recordSseEvent({ type: 'task_started', itemId: 102 });
+
+  const block102_1: ExperimentBlockEvent = {
+    type: 'block',
+    itemId: 102,
+    round: 1,
+    blockIndex: 1,
+    channel: 'content',
+    text: 'Conclusion is entailed.',
+    charCount: 23,
+    readyMs: 300,
+    intervalMs: null,
+  };
+  monoNow = 14000;
+  recorder.recordSseEvent(block102_1);
+  recorder.recordSseEvent({ type: 'task_completed', itemId: 102, status: 'SUCCEEDED' });
+
+  monoNow = 18716;
+  recorder.endQuestionCenter(102);
+  recorder.beginBlockDisplay(block102_1, 'block_streaming');
+  monoNow = 18732;
+  recorder.markBlockPainted(block102_1, 18732);
+
+  monoNow = 19232;
+  const press1 = recorder.recordTriggerPress({
+    source: 'gamepad',
+    code: 'GamepadButton0',
+    keyOrButton: 'B0',
+    label: '手柄按键 B0（A / Cross）',
+    gamepadIndex: 0,
+    gamepadId: 'Xbox Controller',
+  });
+  monoNow = 19600;
+  const press2 = recorder.recordTriggerPress({
+    source: 'gamepad',
+    code: 'GamepadButton0',
+    keyOrButton: 'B0',
+    label: '手柄按键 B0（A / Cross）',
+    gamepadIndex: 0,
+    gamepadId: 'Xbox Controller',
+  });
+
+  assert.equal(press1.mappedItemId, 102);
+  assert.equal(press1.firstDisapprovalForItem, true);
+  assert.equal(press1.offsetFromQuestionOnsetMs, 5516);
+  assert.equal(press1.offsetFromBlockOnsetMs, 500);
+  assert.equal(press2.firstDisapprovalForItem, false);
+
+  monoNow = 20500;
+  recorder.endBlockDisplay(block102_1);
+  recorder.markFinishRequested();
+  monoNow = 20600;
+
+  const manifest: ExperimentManifest = {
+    benchmark: 'logiqa2',
+    runId: '0123456789abcdef0123456789abcdef',
+    status: 'COMPLETED',
+    startedAt: new Date(originEpoch + 1000).toISOString(),
+    finishedAt: new Date(originEpoch + 20600).toISOString(),
+    elapsedMs: 19600,
+    summary: {
+      total: 2,
+      pending: 0,
+      running: 0,
+      succeeded: 2,
+      failed: 0,
+      skipped: 0,
+    },
+  };
+
+  const session = recorder.finalize(manifest);
+  assert.equal(session.clockAlignment.totalDurationMs, 19600);
+  assert.equal(session.triggerEvents.length, 3);
+
+  const ratings = buildReviewRequestItems(session);
+  assert.deepEqual(ratings, [
+    { itemId: 101, participantCorrect: true },
+    { itemId: 102, participantCorrect: false },
+  ]);
 });

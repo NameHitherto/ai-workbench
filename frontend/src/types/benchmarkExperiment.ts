@@ -316,4 +316,160 @@ export interface TriggerBindingConfig {
   gamepad: GamepadTriggerBinding;
 }
 
+export interface ClockPoint {
+  monoMs: number;
+  epochMs: number;
+  isoUtc: string;
+  relativeMs: number;
+}
+
+export interface VisualWindow {
+  start: ClockPoint;
+  painted: ClockPoint | null;
+  end: ClockPoint | null;
+  durationMs: number | null;
+}
+
+export type PlaybackPhaseName =
+  | 'silent_interval'
+  | 'question_center'
+  | 'block_playing'
+  | 'block_streaming'
+  | 'block_stream_waiting'
+  | 'waiting_block'
+  | 'task_error'
+  | 'finishing';
+
 export type TriggerInputSource = 'keyboard' | 'gamepad';
+
+export interface TriggerPressRecord {
+  seq: number;
+  source: TriggerInputSource;
+  code: string;
+  keyOrButton: string;
+  label: string;
+  gamepadIndex?: number;
+  gamepadId?: string;
+  at: ClockPoint;
+  phase: PlaybackPhaseName;
+  mappedItemId: number | null;
+  contextItemId: number | null;
+  itemOrder: number | null;
+  blockIndex: number | null;
+  blockChannel: ExperimentBlockChannel | null;
+  offsetFromQuestionOnsetMs: number | null;
+  offsetFromBlockOnsetMs: number | null;
+  firstDisapprovalForItem: boolean;
+}
+
+export type TimelineEventType =
+  | 'experiment_started'
+  | 'rest_started'
+  | 'rest_ended'
+  | 'item_execution_requested'
+  | 'question_presented'
+  | 'question_docked'
+  | 'sse_task_started'
+  | 'sse_round_started'
+  | 'sse_block_received'
+  | 'sse_round_completed'
+  | 'sse_task_completed'
+  | 'sse_error'
+  | 'block_wait_started'
+  | 'block_wait_ended'
+  | 'block_presented'
+  | 'block_stream_completed'
+  | 'block_ended'
+  | 'task_error_displayed'
+  | 'trigger_pressed'
+  | 'experiment_interrupted'
+  | 'finish_requested'
+  | 'experiment_finished';
+
+export interface TimelineEventRecord {
+  seq: number;
+  type: TimelineEventType;
+  at: ClockPoint;
+  paintedAt?: ClockPoint | null;
+  itemId: number | null;
+  itemOrder: number | null;
+  blockIndex: number | null;
+  detail?: Record<string, unknown>;
+}
+
+export interface CapturedBlockDisplayRecord {
+  itemId: number;
+  round: number;
+  blockIndex: number;
+  channel: ExperimentBlockChannel;
+  text: string;
+  charCount: number;
+  serverReadyMs: number;
+  serverIntervalMs: number | null;
+  separatorBefore?: string;
+  splitReason?: string;
+  toolCall?: ToolCallPayload;
+  receivedAt: ClockPoint | null;
+  displayWindow: VisualWindow;
+  streamCompletedAt: ClockPoint | null;
+  triggerPressSeqs: number[];
+}
+
+export interface CapturedAggregatedResponse {
+  round: number;
+  thinking: string;
+  content: string;
+  toolCalls: ToolCallPayload[];
+  usage: RoundUsage;
+  timing: RoundTiming;
+  receivedAt: ClockPoint;
+}
+
+export interface CapturedItemSession {
+  order: number;
+  snapshot: LogiQa2PreparedItem;
+  status: ExperimentTaskStatus;
+  error: string | null;
+  restWindow: VisualWindow | null;
+  executionRequestedAt: ClockPoint | null;
+  questionWindow: VisualWindow | null;
+  fullPresentationWindow: VisualWindow | null;
+  waitingWindows: VisualWindow[];
+  displayedBlocks: CapturedBlockDisplayRecord[];
+  aggregatedResponses: CapturedAggregatedResponse[];
+  triggerPressed: boolean;
+  participantCorrect: boolean;
+  firstTriggerAt: ClockPoint | null;
+  triggerPresses: TriggerPressRecord[];
+}
+
+export interface ClockAlignmentMeta {
+  timeOriginEpochMs: number;
+  startDateNowEpochMs: number;
+  clockSkewMs: number;
+  timeZone: string;
+  utcOffsetMinutes: number;
+  experimentStart: ClockPoint;
+  experimentEnd: ClockPoint;
+  totalDurationMs: number;
+  engineStartedAtIso: string | null;
+  engineFinishedAtIso: string | null;
+  clientToEngineStartOffsetMs: number | null;
+}
+
+export interface CapturedExperimentSession {
+  runId: string;
+  benchmark: string;
+  paradigm: ExperimentParadigm;
+  showBlockWaitProgress: boolean;
+  initialParticipantId: string;
+  triggerBinding: TriggerBindingConfig;
+  model: PreparedModelInfo;
+  playback: ExperimentPlaybackInfo;
+  interruptedByUser: boolean;
+  clockAlignment: ClockAlignmentMeta;
+  manifest: ExperimentManifest | null;
+  items: CapturedItemSession[];
+  triggerEvents: TriggerPressRecord[];
+  timelineEvents: TimelineEventRecord[];
+}
