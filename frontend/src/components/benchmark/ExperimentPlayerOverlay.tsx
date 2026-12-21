@@ -10,11 +10,13 @@ import {
 } from 'lucide-react';
 import { benchmarkExperimentApi } from '../../api/benchmarkExperiment';
 import type {
+  CapturedExperimentSession,
   ExperimentBlockEvent,
   ExperimentManifest,
   ExperimentParadigm,
   LogiQa2PreparedItem,
   PreparedExperiment,
+  TriggerBindingConfig,
 } from '../../types/benchmarkExperiment';
 import { formatOptionLetter } from './benchmarkHelpers';
 import {
@@ -23,6 +25,12 @@ import {
   resolvePlaybackConfig,
   tokenizeForSimulatedStream,
 } from './experimentHelpers';
+import {
+  DEFAULT_TRIGGER_BINDING,
+  ExperimentSessionRecorder,
+  type TriggerPressInput,
+} from './experimentSessionRecorder';
+import { useExperimentTriggerInput } from './useExperimentTriggerInput';
 
 type PlaybackPhase =
   | 'question_center'
@@ -43,7 +51,13 @@ interface ExperimentPlayerOverlayProps {
   experiment: PreparedExperiment;
   paradigm?: ExperimentParadigm;
   showBlockWaitProgress?: boolean;
-  onFinished: (manifest: ExperimentManifest | null, finishError?: string) => void;
+  triggerBinding?: TriggerBindingConfig;
+  participantId?: string;
+  onFinished: (
+    manifest: ExperimentManifest | null,
+    session: CapturedExperimentSession,
+    finishError?: string,
+  ) => void;
 }
 
 function sleepWithProgress(
@@ -234,6 +248,8 @@ export default function ExperimentPlayerOverlay({
   experiment,
   paradigm = 'block_hold',
   showBlockWaitProgress = false,
+  triggerBinding = DEFAULT_TRIGGER_BINDING,
+  participantId = '',
   onFinished,
 }: ExperimentPlayerOverlayProps) {
   const initialPlayback = resolvePlaybackConfig(experiment.playback);
@@ -252,11 +268,28 @@ export default function ExperimentPlayerOverlay({
   const [headerVisible, setHeaderVisible] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const recorderRef = useRef<ExperimentSessionRecorder | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const isHeaderHoveredRef = useRef(false);
   const blockScrollRef = useRef<HTMLDivElement | null>(null);
   const onFinishedRef = useRef(onFinished);
   onFinishedRef.current = onFinished;
+  const showBlockWaitProgressRef = useRef(showBlockWaitProgress);
+  showBlockWaitProgressRef.current = showBlockWaitProgress;
+  const triggerBindingRef = useRef(triggerBinding);
+  triggerBindingRef.current = triggerBinding;
+  const participantIdRef = useRef(participantId);
+  participantIdRef.current = participantId;
+
+  const handleTriggerInput = useCallback((press: TriggerPressInput) => {
+    recorderRef.current?.recordTriggerPress(press);
+  }, []);
+
+  useExperimentTriggerInput({
+    enabled: !interrupting && phase !== 'finishing',
+    binding: triggerBinding,
+    onTrigger: handleTriggerInput,
+  });
 
   useEffect(() => {
     if (blockScrollRef.current) {
@@ -346,6 +379,7 @@ export default function ExperimentPlayerOverlay({
     }
     setInterrupting(true);
     setPhase('finishing');
+    recorderRef.current?.markInterrupted();
     abortRef.current?.abort();
   }, [interrupting]);
 
@@ -358,6 +392,16 @@ export default function ExperimentPlayerOverlay({
 
     const runQueue = async () => {
       runnerStarted = true;
+      const recorder = new ExperimentSessionRecorder({
+        experiment,
+        paradigm,
+        showBlockWaitProgress: showBlockWaitProgressRef.current,
+        triggerBinding: triggerBindingRef.current,
+        initialParticipantId: participantIdRef.current,
+      });
+      recorderRef.current = recorder;
+      recorder.startExperiment();
+
       const playbackConfig = resolvePlaybackConfig(experiment.playback);
       const questionMs = playbackConfig.questionSeconds * 1000;
       const blockMs = playbackConfig.blockSeconds * 1000;
@@ -379,16 +423,31 @@ export default function ExperimentPlayerOverlay({
 
         // 0. 每道任务展示前先进入纯净静默休息准备 O 秒（首题前为开场准备，后续题前为题间过渡）
         setPhase('silent_interval');
+        recorder.beginRest(idx);
+        window.requestAnimationFrame((rafTs) => {
+          if (!signal.aborted) {
+            recorder.markRestPainted(idx, rafTs);
+          }
+        });
         const restCompleted = await sleepWithProgress(intervalMs, signal, setProgress);
         if (!restCompleted) {
           break;
         }
+        recorder.endRest(idx);
 
         setPhase('question_center');
+        recorder.markItemExecutionRequested(item.itemId);
+        recorder.beginQuestionCenter(item.itemId);
+        window.requestAnimationFrame((rafTs) => {
+          if (!signal.aborted) {
+            recorder.markQuestionPainted(item.itemId, rafTs);
+          }
+        });
 
         const blockQueue: ExperimentBlockEvent[] = [];
         let streamDone = false;
         let streamErrorMsg: string | null = null;
+        let sawErrorEvent = false;
         let wakeWaiter: (() => void) | null = null;
 
         const notifyQueue = () => {
@@ -423,6 +482,7 @@ export default function ExperimentPlayerOverlay({
             item.itemId,
             {
               onEvent(ev) {
+                recorder.recordSseEvent(ev);
                 if (ev.type === 'block') {
                   blockQueue.push(ev);
                   blockQueue.sort((a, b) => a.blockIndex - b.blockIndex);
@@ -431,6 +491,7 @@ export default function ExperimentPlayerOverlay({
                   streamDone = true;
                   notifyQueue();
                 } else if (ev.type === 'error') {
+                  sawErrorEvent = true;
                   streamErrorMsg = ev.message || '单题推理失败';
                   streamDone = true;
                   notifyQueue();
@@ -446,6 +507,13 @@ export default function ExperimentPlayerOverlay({
           .catch((err) => {
             if (!signal.aborted) {
               streamErrorMsg = err instanceof Error ? err.message : '单题流式连接异常中断';
+              if (!sawErrorEvent) {
+                recorder.recordSseEvent({
+                  type: 'error',
+                  itemId: item.itemId,
+                  message: streamErrorMsg,
+                });
+              }
             }
             streamDone = true;
             notifyQueue();
@@ -457,6 +525,7 @@ export default function ExperimentPlayerOverlay({
           await streamTask;
           break;
         }
+        recorder.endQuestionCenter(item.itemId);
 
         // 2. 题目上移出视觉中心但仍可见；按所选范式在视觉中心单块展示响应块
         let playedAnyBlock = false;
@@ -472,6 +541,12 @@ export default function ExperimentPlayerOverlay({
               setStreamedText(tokens[0] ?? '');
               setPhase('block_streaming');
               setProgress({ remainingSeconds: 0, ratio: 0 });
+              recorder.beginBlockDisplay(nextBlock, 'block_streaming');
+              window.requestAnimationFrame((rafTs) => {
+                if (!signal.aborted) {
+                  recorder.markBlockPainted(nextBlock, rafTs);
+                }
+              });
 
               const streamCompleted = await streamTokensWithRate(
                 tokens,
@@ -484,6 +559,7 @@ export default function ExperimentPlayerOverlay({
               }
 
               setPhase('block_stream_waiting');
+              recorder.markBlockStreamCompleted(nextBlock);
               const waitCompleted = await sleepWithProgress(
                 postStreamWaitMs,
                 signal,
@@ -492,14 +568,22 @@ export default function ExperimentPlayerOverlay({
               if (!waitCompleted) {
                 break;
               }
+              recorder.endBlockDisplay(nextBlock);
               continue;
             }
 
             setPhase('block_playing');
+            recorder.beginBlockDisplay(nextBlock, 'block_playing');
+            window.requestAnimationFrame((rafTs) => {
+              if (!signal.aborted) {
+                recorder.markBlockPainted(nextBlock, rafTs);
+              }
+            });
             const blockCompleted = await sleepWithProgress(blockMs, signal, setProgress);
             if (!blockCompleted) {
               break;
             }
+            recorder.endBlockDisplay(nextBlock);
             continue;
           }
 
@@ -509,6 +593,7 @@ export default function ExperimentPlayerOverlay({
               setActiveBlock(null);
               setStreamedText('');
               setPhase('task_error');
+              recorder.recordTaskErrorDisplay(item.itemId, streamErrorMsg);
               await sleepWithProgress(Math.min(blockMs, 3000), signal, setProgress);
             }
             break;
@@ -519,7 +604,9 @@ export default function ExperimentPlayerOverlay({
           setStreamedText('');
           setPhase('waiting_block');
           setProgress({ remainingSeconds: 0, ratio: 0 });
+          recorder.beginWaitingBlock(item.itemId);
           await waitForBlockOrEnd();
+          recorder.endWaitingBlock(item.itemId);
         }
 
         await streamTask;
@@ -530,6 +617,7 @@ export default function ExperimentPlayerOverlay({
 
       // 结束或提前中断实验，通知引擎收尾落盘
       setPhase('finishing');
+      recorder.markFinishRequested();
       let manifest: ExperimentManifest | null = null;
       let finishError: string | undefined;
       try {
@@ -537,8 +625,9 @@ export default function ExperimentPlayerOverlay({
       } catch (err) {
         finishError = err instanceof Error ? err.message : '调用结束实验接口失败';
       }
+      const capturedSession = recorder.finalize(manifest);
       await exitFullscreenSafe();
-      onFinishedRef.current(manifest, finishError);
+      onFinishedRef.current(manifest, capturedSession, finishError);
     };
 
     const bootTimer = window.setTimeout(() => {

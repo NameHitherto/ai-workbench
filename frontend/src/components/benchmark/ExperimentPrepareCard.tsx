@@ -19,6 +19,7 @@ import type {
   ExperimentHealthMap,
   ExperimentParadigm,
   PreparedExperiment,
+  TriggerBindingConfig,
 } from '../../types/benchmarkExperiment';
 import { formatLanguageLabel } from './benchmarkHelpers';
 import {
@@ -26,6 +27,7 @@ import {
   formatDurationMs,
   resolvePlaybackConfig,
 } from './experimentHelpers';
+import TriggerKeyConfigSection from './TriggerKeyConfigSection';
 
 export interface PrepareFailureState {
   code?: number;
@@ -45,6 +47,10 @@ interface ExperimentPrepareCardProps {
   onSelectParadigm: (paradigm: ExperimentParadigm) => void;
   showBlockWaitProgress: boolean;
   onToggleBlockWaitProgress: (show: boolean) => void;
+  triggerBinding: TriggerBindingConfig;
+  onChangeTriggerBinding: (binding: TriggerBindingConfig) => void;
+  participantId: string;
+  onChangeParticipantId: (participantId: string) => void;
   onStartExperiment: () => void;
   onResolveConflictAndRetry: (activeRunId: string) => void;
   onCancelPrepared: (runId: string) => void;
@@ -60,6 +66,10 @@ export default function ExperimentPrepareCard({
   onSelectParadigm,
   showBlockWaitProgress,
   onToggleBlockWaitProgress,
+  triggerBinding,
+  onChangeTriggerBinding,
+  participantId,
+  onChangeParticipantId,
   onStartExperiment,
   onResolveConflictAndRetry,
   onCancelPrepared,
@@ -368,6 +378,15 @@ export default function ExperimentPrepareCard({
             />
           </button>
         </div>
+
+        {/* 异议触发键（键盘/手柄）与被试编号配置 */}
+        <TriggerKeyConfigSection
+          binding={triggerBinding}
+          onChange={onChangeTriggerBinding}
+          participantId={participantId}
+          onChangeParticipantId={onChangeParticipantId}
+          disabled={cancellingPrepared}
+        />
       </div>
 
       {/* 模型指标与冻结播放时序参数 */}

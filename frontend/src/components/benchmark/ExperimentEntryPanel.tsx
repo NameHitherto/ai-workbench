@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -13,19 +13,27 @@ import {
 } from '../../api/benchmarkExperiment';
 import { getErrorMessage } from '../../api/request';
 import type {
+  CapturedExperimentSession,
   ExperimentManifest,
   ExperimentParadigm,
+  ExperimentReviewResult,
   ExperimentTrace,
   PreparedExperiment,
+  TriggerBindingConfig,
 } from '../../types/benchmarkExperiment';
 import {
   formatDurationMs,
   formatRunStatusMeta,
 } from './experimentHelpers';
+import {
+  buildReviewRequestItems,
+  DEFAULT_TRIGGER_BINDING,
+} from './experimentSessionRecorder';
 import ExperimentPlayerOverlay from './ExperimentPlayerOverlay';
 import ExperimentPrepareCard, {
   type PrepareFailureState,
 } from './ExperimentPrepareCard';
+import ExperimentReviewPanel from './ExperimentReviewPanel';
 import ExperimentTraceSection from './trajectory/ExperimentTraceSection';
 
 export default function ExperimentEntryPanel() {
@@ -36,14 +44,25 @@ export default function ExperimentEntryPanel() {
   const [prepareError, setPrepareError] = useState<PrepareFailureState | null>(null);
   const [selectedParadigm, setSelectedParadigm] = useState<ExperimentParadigm>('block_hold');
   const [showBlockWaitProgress, setShowBlockWaitProgress] = useState(false);
+  const [triggerBinding, setTriggerBinding] =
+    useState<TriggerBindingConfig>(DEFAULT_TRIGGER_BINDING);
+  const [participantId, setParticipantId] = useState('');
 
   const [activeRun, setActiveRun] = useState<{
     experiment: PreparedExperiment;
     paradigm: ExperimentParadigm;
     showBlockWaitProgress: boolean;
+    triggerBinding: TriggerBindingConfig;
+    participantId: string;
   } | null>(null);
   const [lastManifest, setLastManifest] = useState<ExperimentManifest | null>(null);
+  const [lastSession, setLastSession] = useState<CapturedExperimentSession | null>(null);
   const [finishError, setFinishError] = useState('');
+
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewResult, setReviewResult] = useState<ExperimentReviewResult | null>(null);
+  const [reviewError, setReviewError] = useState('');
+  const reviewRequestSeqRef = useRef(0);
 
   const [loadingTrace, setLoadingTrace] = useState(false);
   const [latestTrace, setLatestTrace] = useState<ExperimentTrace | null>(null);
@@ -105,6 +124,36 @@ export default function ExperimentEntryPanel() {
     }
   };
 
+  const runExperimentReview = async (session: CapturedExperimentSession) => {
+    const ratings = buildReviewRequestItems(session);
+    if (ratings.length === 0) {
+      setReviewLoading(false);
+      setReviewResult(null);
+      setReviewError('');
+      return;
+    }
+
+    const seq = ++reviewRequestSeqRef.current;
+    setReviewLoading(true);
+    setReviewError('');
+    try {
+      const result = await benchmarkExperimentApi.reviewLogiQa2Experiment(session.runId, {
+        items: ratings,
+      });
+      if (reviewRequestSeqRef.current === seq) {
+        setReviewResult(result);
+      }
+    } catch (err) {
+      if (reviewRequestSeqRef.current === seq) {
+        setReviewError(getErrorMessage(err));
+      }
+    } finally {
+      if (reviewRequestSeqRef.current === seq) {
+        setReviewLoading(false);
+      }
+    }
+  };
+
   const handleStartExperiment = () => {
     if (!prepared) {
       return;
@@ -115,24 +164,37 @@ export default function ExperimentEntryPanel() {
         // 浏览器策略受限时自动由固定全屏遮罩承接
       });
     }
+    reviewRequestSeqRef.current += 1;
     setLastManifest(null);
+    setLastSession(null);
+    setReviewLoading(false);
+    setReviewResult(null);
+    setReviewError('');
     setFinishError('');
     setActiveRun({
       experiment: prepared,
       paradigm: selectedParadigm,
       showBlockWaitProgress,
+      triggerBinding,
+      participantId,
     });
     setPrepared(null);
   };
 
   const handleExperimentFinished = (
     manifest: ExperimentManifest | null,
+    session: CapturedExperimentSession,
     errorMessage?: string,
   ) => {
     setActiveRun(null);
     setLastManifest(manifest);
+    setLastSession(session);
     if (errorMessage) {
       setFinishError(errorMessage);
+      return;
+    }
+    if (manifest) {
+      void runExperimentReview(session);
     }
   };
 
@@ -209,6 +271,10 @@ export default function ExperimentEntryPanel() {
         onSelectParadigm={setSelectedParadigm}
         showBlockWaitProgress={showBlockWaitProgress}
         onToggleBlockWaitProgress={setShowBlockWaitProgress}
+        triggerBinding={triggerBinding}
+        onChangeTriggerBinding={setTriggerBinding}
+        participantId={participantId}
+        onChangeParticipantId={setParticipantId}
         onStartExperiment={handleStartExperiment}
         onResolveConflictAndRetry={(runId) => void handleResolveConflictAndRetry(runId)}
         onCancelPrepared={(runId) => void handleCancelPrepared(runId)}
@@ -257,6 +323,19 @@ export default function ExperimentEntryPanel() {
         </div>
       )}
 
+      {/* 实验后异议复核向导、走神时间段评估与学术研究文件保存面板 */}
+      {lastSession && (
+        <ExperimentReviewPanel
+          session={lastSession}
+          reviewLoading={reviewLoading}
+          reviewResult={reviewResult}
+          reviewError={reviewError}
+          onRetryReview={() => void runExperimentReview(lastSession)}
+          participantId={participantId}
+          onChangeParticipantId={setParticipantId}
+        />
+      )}
+
       {/* 轨迹查询错误提示 */}
       {traceError && (
         <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/60 text-sm text-rose-700 dark:text-rose-300">
@@ -274,6 +353,8 @@ export default function ExperimentEntryPanel() {
           experiment={activeRun.experiment}
           paradigm={activeRun.paradigm}
           showBlockWaitProgress={activeRun.showBlockWaitProgress}
+          triggerBinding={activeRun.triggerBinding}
+          participantId={activeRun.participantId}
           onFinished={handleExperimentFinished}
         />
       )}
