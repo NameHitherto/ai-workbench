@@ -21,6 +21,9 @@ class Agent(Settings):
 class Model(Settings):
     name: str = Field(min_length=1)
     temperature: float = Field(default=0, ge=0)
+    top_p: float | None = Field(default=None, ge=0, le=1, exclude_if=lambda v: v is None)
+    top_k: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    min_p: float | None = Field(default=None, ge=0, le=1, exclude_if=lambda v: v is None)
     seed: int = 42
     num_predict: int = Field(default=4096, gt=0)
     think: bool | str | None = None

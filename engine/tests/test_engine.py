@@ -114,6 +114,22 @@ def test_inspect_calls_same_graph_once_and_records_inputs(server, tmp_path):
     assert len(sample.messages) == 3
 
 
+def test_ollama_sampling_options_keep_explicit_zero_and_omit_unset_fields():
+    client = Ollama(URL)
+    sampling = {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
+    model = Model(name="test", **sampling)
+    options = json.loads(client.prepare(model, []).content)["options"]
+    assert options == {**sampling, "seed": 42, "num_predict": 4096}
+    legacy = json.loads(client.prepare(Model(name="test"), []).content)["options"]
+    assert legacy == {"temperature": 0, "seed": 42, "num_predict": 4096}
+
+
+@pytest.mark.parametrize("invalid", [{"top_p": 1.1}, {"top_k": -1}, {"min_p": -0.1}])
+def test_invalid_sampling_options(invalid):
+    with pytest.raises(ValidationError):
+        Model(name="test", **invalid)
+
+
 def test_dry_run_is_offline_and_no_history(server, tmp_path):
     server.responses.clear()
     config = Experiment(model=Model(name="test"))
