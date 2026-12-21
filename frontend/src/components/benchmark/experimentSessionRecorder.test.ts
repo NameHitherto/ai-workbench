@@ -332,6 +332,7 @@ test('时钟对齐记录器：精确记录实验全节点、静默休息按键�
 
   const manifest: ExperimentManifest = {
     benchmark: 'logiqa2',
+    participantId: 'sub-07',
     runId: '0123456789abcdef0123456789abcdef',
     status: 'COMPLETED',
     startedAt: new Date(originEpoch + 1000).toISOString(),

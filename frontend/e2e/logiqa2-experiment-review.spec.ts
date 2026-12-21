@@ -182,6 +182,7 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
           data: {
             benchmark: 'logiqa2',
             runId: RUN_ID,
+            participantId: 'sub-e2e-01',
             status: 'COMPLETED',
             startedAt: '2026-12-20T12:00:00.000Z',
             finishedAt: '2026-12-20T12:00:05.000Z',

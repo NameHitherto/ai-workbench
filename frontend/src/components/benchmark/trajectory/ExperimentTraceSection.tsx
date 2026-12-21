@@ -63,6 +63,11 @@ export default function ExperimentTraceSection({ trace }: ExperimentTraceSection
               <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
                 runId: {trace.runId}
               </span>
+              {trace.participantId && (
+                <span className="break-all text-xs font-mono text-slate-600 dark:text-slate-300">
+                  被试 ID {trace.participantId}
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {formatDateTime(trace.startedAt)} → {formatDateTime(trace.finishedAt)} · 模型{' '}

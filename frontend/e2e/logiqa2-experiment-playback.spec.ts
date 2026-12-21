@@ -155,6 +155,7 @@ test('点击开始实验后，首题及后续每题展示前均先进入 interva
           data: {
             benchmark: 'logiqa2',
             runId: RUN_ID,
+            participantId: 'sub-01',
             status: 'COMPLETED',
             startedAt: '2026-12-20T10:00:00Z',
             finishedAt: '2026-12-20T10:00:04Z',
@@ -261,6 +262,7 @@ test('在首题前的休息准备阶段中断实验时不会发起任何单题�
           data: {
             benchmark: 'logiqa2',
             runId: RUN_ID,
+            participantId: 'sub-01',
             status: 'STOPPED',
             startedAt: '2026-12-20T10:00:00Z',
             finishedAt: '2026-12-20T10:00:01Z',
@@ -343,6 +345,7 @@ test('准备就绪后可切换流式输出范式，按固定 token 速率流式�
           data: {
             benchmark: 'logiqa2',
             runId: RUN_ID,
+            participantId: 'sub-01',
             status: 'COMPLETED',
             startedAt: '2026-12-20T10:00:00Z',
             finishedAt: '2026-12-20T10:00:04Z',

@@ -147,6 +147,7 @@ export interface ExperimentSummary {
 export interface ExperimentManifest {
   benchmark: string;
   runId: string;
+  participantId: string | null;
   status: ExperimentRunStatus;
   startedAt: string;
   finishedAt: string | null;
