@@ -74,7 +74,9 @@ class Ollama:
         ):
             raise ValueError("Ollama 未确认目标模型已加载")
 
-    def prepare(self, model: Model, messages: list[dict]) -> httpx.Request:
+    def prepare(
+        self, model: Model, messages: list[dict], *, schema: dict | None = None
+    ) -> httpx.Request:
         payload = {
             "model": model.name,
             "messages": messages,
@@ -83,6 +85,8 @@ class Ollama:
         }
         if model.think is not None:
             payload["think"] = model.think
+        if schema is not None:
+            payload["format"] = schema
         return httpx.Request(
             "POST", self.url + "/api/chat", json=payload, headers={"Accept-Encoding": "identity"}
         )
