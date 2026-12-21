@@ -3,6 +3,8 @@ import { getErrorMessage, isResult, parseResultPayload, request } from './reques
 import type {
   ExperimentHealthMap,
   ExperimentManifest,
+  ExperimentReviewRequest,
+  ExperimentReviewResult,
   ExperimentSseEvent,
   ExperimentTrace,
   PrepareErrorData,
@@ -17,6 +19,8 @@ export class EngineApiError extends Error {
   readonly stage?: string;
   readonly health?: ExperimentHealthMap;
   readonly activeRunId?: string;
+  readonly missingItemIds?: number[];
+  readonly unexpectedItemIds?: number[];
 
   constructor(code: number, message: string, details?: PrepareErrorData | null) {
     super(message);
@@ -25,6 +29,8 @@ export class EngineApiError extends Error {
     this.stage = details?.stage;
     this.health = details?.health;
     this.activeRunId = details?.runId;
+    this.missingItemIds = details?.missingItemIds;
+    this.unexpectedItemIds = details?.unexpectedItemIds;
   }
 }
 
@@ -33,6 +39,9 @@ function extractPrepareErrorData(rawData: unknown): PrepareErrorData | null {
     return null;
   }
   const record = rawData as Record<string, unknown>;
+  const parseIdList = (val: unknown): number[] | undefined =>
+    Array.isArray(val) && val.every((x) => typeof x === 'number') ? (val as number[]) : undefined;
+
   return {
     stage: typeof record.stage === 'string' ? record.stage : undefined,
     health:
@@ -40,6 +49,8 @@ function extractPrepareErrorData(rawData: unknown): PrepareErrorData | null {
         ? (record.health as ExperimentHealthMap)
         : undefined,
     runId: typeof record.runId === 'string' ? record.runId : undefined,
+    missingItemIds: parseIdList(record.missingItemIds),
+    unexpectedItemIds: parseIdList(record.unexpectedItemIds),
   };
 }
 
@@ -110,6 +121,14 @@ export const benchmarkExperimentApi = {
     callEngineJson<ExperimentManifest>({
       method: 'POST',
       url: `${LOGIQA2_EXPERIMENTS_BASE}/${encodeURIComponent(runId)}/finish`,
+    }),
+
+  reviewLogiQa2Experiment: (runId: string, body: ExperimentReviewRequest) =>
+    callEngineJson<ExperimentReviewResult>({
+      method: 'POST',
+      url: `${LOGIQA2_EXPERIMENTS_BASE}/${encodeURIComponent(runId)}/review`,
+      data: body,
+      timeout: Math.max(PREPARE_TIMEOUT_MS, body.items.length * 60_000),
     }),
 
   getLatestLogiQa2Trace: () =>

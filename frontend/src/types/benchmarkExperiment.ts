@@ -66,6 +66,8 @@ export interface PrepareErrorData {
   stage?: ExperimentHealthStage | string;
   health?: ExperimentHealthMap;
   runId?: string;
+  missingItemIds?: number[];
+  unexpectedItemIds?: number[];
 }
 
 export interface ToolCallPayload {
@@ -86,6 +88,8 @@ export interface ExperimentBlockEvent {
   charCount: number;
   readyMs: number;
   intervalMs: number | null;
+  separatorBefore?: string;
+  splitReason?: string;
   toolCall?: ToolCallPayload;
 }
 
@@ -252,4 +256,44 @@ export interface ExperimentTrace extends ExperimentManifest {
   playback: ExperimentPlaybackInfo;
   templates: Record<string, ExperimentTemplatePair>;
   items: LogiQa2ItemTrace[];
+}
+
+export interface ParticipantRatingItem {
+  itemId: number;
+  participantCorrect: boolean;
+}
+
+export interface ExperimentReviewRequest {
+  items: ParticipantRatingItem[];
+}
+
+export interface ReviewDisagreementItem {
+  itemId: number;
+  context: string | null;
+  question: string;
+  options: string[];
+  goldAnswer: string;
+  modelAnswer: string;
+  modelCorrect: boolean;
+  participantCorrect: boolean;
+}
+
+export type ReviewUnresolvedReason =
+  | 'TASK_FAILED'
+  | 'INVALID_RECORD'
+  | 'EMPTY_CONTENT'
+  | 'UNKNOWN'
+  | 'EXTRACTION_FAILED';
+
+export interface ReviewUnresolvedItem {
+  itemId: number;
+  reason: ReviewUnresolvedReason;
+}
+
+export interface ExperimentReviewResult {
+  runId: string;
+  reviewId: string;
+  reviewedCount: number;
+  disagreements: ReviewDisagreementItem[];
+  unresolved: ReviewUnresolvedItem[];
 }
