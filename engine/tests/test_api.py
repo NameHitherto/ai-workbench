@@ -154,11 +154,74 @@ def prepare(client):
     return res.json()["data"]
 
 
+def start(client, run_id):
+    prefix = f"{BASE}/{run_id}"
+    response = client.post(prefix + "/start", json={"participantId": "  sub-01  "})
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {"runId": run_id, "participantId": "sub-01"}
+    return prefix
+
+
+def test_start_requires_id_and_locks_it_per_run(env):
+    with TestClient(env.app) as client:
+        run_id = prepare(client)["runId"]
+        prefix = f"{BASE}/{run_id}"
+        assert client.post(prefix + "/start").status_code == 422
+        for body in [
+            {},
+            {"participantId": None},
+            {"participantId": 5},
+            {"participantId": ""},
+            {"participantId": " \t　"},
+        ]:
+            response = client.post(prefix + "/start", json=body)
+            assert response.status_code == 422
+            assert "participantId" in response.json()["message"]
+        start(client, run_id)
+        start(client, run_id)
+        change = client.post(prefix + "/start", json={"participantId": "sub-02"})
+        assert change.status_code == 409
+        manifest = env.root / "logiqa2" / run_id / "manifest.json"
+        assert json.loads(manifest.read_bytes())["participantId"] == "sub-01"
+        assert client.post(prefix + "/finish").json()["data"]["participantId"] == "sub-01"
+        assert client.post(prefix + "/start", json={"participantId": "sub-01"}).status_code == 409
+        start(client, prepare(client)["runId"])
+
+
+def test_start_storage_failure_keeps_run_unbound(env, monkeypatch):
+    def fail_save(self, run):
+        raise OSError("write failed")
+
+    with TestClient(env.app) as client:
+        run_id = prepare(client)["runId"]
+        prefix = f"{BASE}/{run_id}"
+        with monkeypatch.context() as patch:
+            patch.setattr(ExperimentStore, "save_run", fail_save)
+            res = client.post(prefix + "/start", json={"participantId": "sub-02"})
+            assert res.status_code == 500
+        start(client, run_id)
+
+
+def test_cancel_before_start_and_read_legacy_manifest(env):
+    with TestClient(env.app) as client:
+        run_id = prepare(client)["runId"]
+        cancelled = client.post(f"{BASE}/{run_id}/finish").json()["data"]
+        assert cancelled["participantId"] is None
+        assert cancelled["status"] == "STOPPED"
+    manifest = env.root / "logiqa2" / run_id / "manifest.json"
+    del cancelled["participantId"]
+    manifest.write_text(json.dumps(cancelled), encoding="utf-8")
+    with TestClient(env.app) as client:
+        trace = client.get(BASE + "/latest/trace").json()["data"]
+        assert trace["participantId"] is None
+        assert "participantId" not in json.loads(manifest.read_bytes())
+
+
 def test_lifecycle_trace_and_request_parity(env, tmp_path):
     config = Experiment.load(env.config)
     with TestClient(env.app) as client:
         paths = client.get("/openapi.json").json()["paths"]
-        assert len(paths) == 5 and BASE not in paths
+        assert len(paths) == 6 and BASE not in paths
         assert paths[PREPARE]["post"]["summary"] == "实验准备"
         assert client.get(BASE + "/latest/trace").status_code == 404
         data = prepare(client)
@@ -175,7 +238,7 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
             "postStreamWaitSeconds": 2,
         }
         assert not env.requests
-        prefix = BASE + "/" + data["runId"]
+        prefix = start(client, data["runId"])
         assert client.post(PREPARE).json()["data"]["runId"] == data["runId"]
         assert client.post(prefix + "/items/9/execute").status_code == 404
         env.config.write_text("invalid")
@@ -211,6 +274,7 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
         trace = client.get(BASE + "/latest/trace").json()["data"]
         assert calls == env.calls
         assert trace["runId"] == data["runId"]
+        assert trace["participantId"] == finished["participantId"] == "sub-01"
         assert trace["playback"] == {
             "questionSeconds": 10,
             "blockSeconds": 5,
@@ -256,6 +320,7 @@ def test_only_registered_paths_are_routable(env):
         paths = client.get("/openapi.json").json()["paths"]
         assert set(paths) == {
             PREPARE,
+            BASE + "/{runId}/start",
             BASE + "/{runId}/items/{itemId}/execute",
             BASE + "/{runId}/finish",
             BASE + "/{runId}/review",
@@ -282,7 +347,7 @@ def test_review_uses_finished_run_and_keeps_original_trace(env, monkeypatch):
     env.tail = chunk(content="综合来看，") + LAST
     with TestClient(env.app) as client:
         run = prepare(client)
-        prefix = BASE + "/" + run["runId"]
+        prefix = start(client, run["runId"])
         for item_id in [7, 4]:
             client.post(f"{prefix}/items/{item_id}/execute").raise_for_status()
         ratings = {
@@ -479,7 +544,7 @@ def test_failed_response_preserves_bytes_without_flushing_tail(env, mode):
     env.tail = b"\xff"
     with TestClient(env.app) as client:
         run = prepare(client)
-        prefix = BASE + "/" + run["runId"]
+        prefix = start(client, run["runId"])
         stream = events(client.post(prefix + "/items/7/execute"))
         assert [e["text"] for e in stream if e["type"] == "block"] == ([] if mode else ["开始"])
         assert stream[-1]["type"] == "error"
@@ -509,6 +574,7 @@ def test_cors_and_validation(env):
 def test_startup_recovers_abandoned_run(env):
     service = env.app.state.services["logiqa2"]
     data = asyncio.run(service.prepare())
+    asyncio.run(service.start(data["runId"], "sub-01"))
     run = service.active.run
     task = service.store.load_task(run, 7)
     task.status = "RUNNING"
@@ -522,6 +588,7 @@ def test_startup_recovers_abandoned_run(env):
     store.recover()
     trace = store.latest_trace()
     assert trace["status"] == "INTERRUPTED" and trace["runId"] == data["runId"]
+    assert trace["participantId"] == "sub-01"
     assert [t["status"] for t in trace["items"]] == ["FAILED", "SKIPPED"]
     assert trace["items"][0]["rounds"][0]["rawResponse"]["data"].encode() == FIRST
     (store.root / "latest.json").unlink()
@@ -544,6 +611,9 @@ def test_live_stream_stops_upstream_and_never_replays(env, action, bounded):
         ) as client:
             run = (await client.post(PREPARE)).json()["data"]
             prefix = BASE + "/" + run["runId"]
+            (
+                await client.post(prefix + "/start", json={"participantId": "sub-01"})
+            ).raise_for_status()
             path = prefix + "/items/7/execute"
             disconnect = asyncio.Event()
             first_block = asyncio.Event()
@@ -610,7 +680,7 @@ def test_timeout(env):
     with env.config.open("a") as file:
         file.write("[runtime]\ntimeout_seconds=0.1\n")
     with TestClient(env.app) as client:
-        prefix = BASE + "/" + prepare(client)["runId"]
+        prefix = start(client, prepare(client)["runId"])
         stream = events(client.post(prefix + "/items/7/execute"))
         assert stream[-1]["type"] == "error" and "超时" in stream[-1]["message"]
         assert env.closed and len(env.requests) == 1
@@ -633,6 +703,7 @@ def test_immediate_finish_before_worker_start(env):
     async def check():
         service = env.app.state.services["logiqa2"]
         run_id = (await service.prepare())["runId"]
+        await service.start(run_id, "sub-01")
         execution = service.execute(run_id, 7)
         finished = await service.finish(run_id)
         assert finished["status"] == "STOPPED"
@@ -647,7 +718,7 @@ def test_after_completion_and_frozen_prompt(env, monkeypatch):
     with env.path.open("a") as file:
         file.write('[response]\nmode="after_completion"\nchannels=["content"]\n')
     with TestClient(env.app) as client:
-        prefix = BASE + "/" + prepare(client)["runId"]
+        prefix = start(client, prepare(client)["runId"])
         monkeypatch.setattr(
             "benchmark.adapters.logiqa2.context.load_templates", lambda *a: pytest.fail()
         )
@@ -664,7 +735,7 @@ def test_bounded_blocks_match_trace_and_leave_original_response_intact(env, mode
     extra = "甲" * 50 + "\r\n \t\r\n" + "乙" * 161
     env.tail = chunk(thinking=extra) + env.tail
     with TestClient(env.app) as client:
-        prefix = BASE + "/" + prepare(client)["runId"]
+        prefix = start(client, prepare(client)["runId"])
         env.path.write_text("invalid")
         stream = events(client.post(prefix + "/items/7/execute"))
         blocks = [e for e in stream if e["type"] == "block"]

@@ -111,6 +111,8 @@ async def run_live(path: Path, root: Path):
         print(f"Previously loaded: {resident}, preload: {data['model']['preloadMs']}ms", flush=True)
         assert [item["itemId"] for item in data["items"]] == settings.experiment.item_ids
         prefix = f"{BASE}/{data['runId']}"
+        started = await client.post(prefix + "/start", json={"participantId": "live-test"})
+        started.raise_for_status()
         print("Live trace:", root / "logiqa2" / data["runId"], flush=True)
         streamed = {}
         timings = {}
@@ -122,6 +124,7 @@ async def run_live(path: Path, root: Path):
         assert finished["summary"]["succeeded"] == len(streamed)
         trace = (await client.get(BASE + "/latest/trace")).raise_for_status().json()["data"]
         assert trace["runId"] == data["runId"]
+        assert trace["participantId"] == finished["participantId"] == "live-test"
         assert trace["benchmark"] == finished["benchmark"] == data["benchmark"]
         assert trace["model"]["preloadMs"] == data["model"]["preloadMs"]
         assert [item["itemId"] for item in trace["items"]] == settings.experiment.item_ids

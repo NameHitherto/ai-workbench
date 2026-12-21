@@ -13,6 +13,8 @@ from .schemas import (
     PreparedItem,
     Result,
     ReviewRequest,
+    StartedExperiment,
+    StartRequest,
 )
 from .streaming import TaskStream
 
@@ -46,8 +48,13 @@ def experiment_router(
         "/prepare", summary="实验准备", response_model=Result[PreparedExperiment[prepared_item]]
     )
     async def prepare():
-        """按配置准备题组，检查并预加载本机 Ollama 模型。返回 READY 后可执行单题。"""
+        """按配置准备题组，检查并预加载本机 Ollama 模型。就绪后需调用 start 登记被试。"""
         return {"data": await engine.prepare()}
+
+    @router.post("/{runId}/start", summary="登记被试并开始实验")
+    async def start(runId: RunId, body: StartRequest) -> Result[StartedExperiment]:
+        participant_id = await engine.start(runId, body.participant_id)
+        return Result(data=StartedExperiment(run_id=runId, participant_id=participant_id))
 
     @router.post(
         "/{runId}/items/{itemId}/execute",

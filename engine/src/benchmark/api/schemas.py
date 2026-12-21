@@ -11,6 +11,15 @@ class Result[T](BaseModel):
     data: T
 
 
+class StartRequest(BaseModel, extra="forbid", str_strip_whitespace=True):
+    participant_id: str = Field(alias="participantId", min_length=1, strict=True)
+
+
+class StartedExperiment(Record):
+    run_id: str
+    participant_id: str
+
+
 class ParticipantRating(Record, strict=True, extra="forbid"):
     item_id: int = Field(gt=0)
     participant_correct: bool = Field(description="被试认为模型答对时为 true，答错时为 false")

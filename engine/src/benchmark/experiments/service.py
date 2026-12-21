@@ -137,13 +137,33 @@ class ExperimentService:
             "items": [{**item.data(), "status": "PENDING"} for item in group.snapshots],
         }
 
-    def execute(self, run_id: str, item_id: int) -> Execution:
-        if self.transition.locked():
-            raise ExperimentError(409, "正在准备或结束实验")
+    def _require_active(self, run_id: str) -> ActiveExperiment:
         active = self.active
         if not active or active.run.run_id != run_id:
             self.store.finished(run_id)
             raise ExperimentError(409, "实验已结束")
+        return active
+
+    async def start(self, run_id: str, participant_id: str) -> str:
+        async with self.transition:
+            active = self._require_active(run_id)
+            current = active.run.participant_id
+            if current is not None:
+                if current != participant_id:
+                    raise ExperimentError(409, "实验已开始，不能修改被试 ID")
+                return current
+            if active.run.status != "READY":
+                raise ExperimentError(409, "实验尚未就绪")
+            # 写入失败时，内存中的原清单仍然禁止执行题目。
+            started = active.run.model_copy(update={"participant_id": participant_id})
+            self.store.save_run(started)
+            active.run = started
+            return participant_id
+
+    def execute(self, run_id: str, item_id: int) -> Execution:
+        if self.transition.locked():
+            raise ExperimentError(409, "实验状态正在切换")
+        active = self._require_active(run_id)
         if active.run.status != "READY":
             raise ExperimentError(409, "已有题目正在执行")
         if item_id not in active.item_ids:

@@ -45,6 +45,7 @@ class TaskRecord(Record):
 class Manifest(Record):
     benchmark: str
     run_id: str
+    participant_id: str | None = None
     status: RunStatus = "READY"
     started_at: datetime = Field(default_factory=now)
     finished_at: datetime | None = None

@@ -1,6 +1,6 @@
 # LogiQA2 实验 API
 
-服务运行在本机。前端按「实验准备 → 执行一道题并播放 → 继续下一题 → 结束实验」调用，结束后可查询轨迹或[复核结果](#结果复核)。准备阶段预加载本地模型，每道题只发起一次答题推理。HTTP 服务不运行 Inspect，也不执行工具。仅显式调用复核接口时才会额外请求模型提取答案。
+服务运行在本机。前端按「实验准备 → 登记被试并开始 → 逐题执行与播放 → 结束实验」调用，结束后可查询轨迹或[复核结果](#结果复核)。准备阶段预加载本地模型，每道题只发起一次答题推理。HTTP 服务不运行 Inspect，也不执行工具。仅显式调用复核接口时才会额外请求模型提取答案。
 
 ## 准备和启动
 
@@ -68,9 +68,9 @@ post_stream_wait_seconds = 2
 
 ## HTTP 契约
 
-引擎前缀为 `/engine/api/v1`。每个基准独立注册 `/benchmarks/{benchmark}/experiments` 下的五个接口。目前仅支持小写 `logiqa2`，未注册的基准返回 404。题目字段 `datasetId` 区分基准内部的数据集，题组可以跨语言和数据划分。准备、结束和轨迹结果均包含 `benchmark`。
+引擎前缀为 `/engine/api/v1`。每个基准独立注册 `/benchmarks/{benchmark}/experiments` 下的六个接口。目前仅支持小写 `logiqa2`，未注册的基准返回 404。题目字段 `datasetId` 区分基准内部的数据集，题组可以跨语言和数据划分。准备、结束和轨迹结果均包含 `benchmark`。
 
-以下路径均相对基址。只有复核接口需要 JSON 请求体。普通 JSON 使用 `{code, message, data}`，成功时 HTTP 和 `code` 均为 200。`runId` 为 32 位小写十六进制字符串，时间戳统一使用 UTC。原始模型数据保留 Ollama 自己的字段名和单位。
+以下路径均相对基址。开始和复核接口需要 JSON 请求体。普通 JSON 使用 `{code, message, data}`，成功时 HTTP 和 `code` 均为 200。`runId` 为 32 位小写十六进制字符串，时间戳统一使用 UTC。原始模型数据保留 Ollama 自己的字段名和单位。
 
 ### 1. 实验准备 POST /engine/api/v1/benchmarks/logiqa2/experiments/prepare
 
@@ -78,7 +78,7 @@ post_stream_wait_seconds = 2
 
 检查通过后向本机 Ollama 的 `/api/generate` 发送[空提示预加载请求](https://docs.ollama.com/faq#how-can-i-preload-a-model-into-ollama-to-get-faster-response-times)。请求只包含模型名和 `stream=false`。每次实验准备只预加载一次，不发送题目和模板，不生成答题轮次。模型驻留时间沿用 Ollama 的配置。若长时间未执行或模型被移出内存，首次执行仍可能需要加载。
 
-前端等待 `READY` 后再调用单题执行接口，从发起执行请求时开始计时。预加载使用 `runtime.timeout_seconds` 作为超时上限，前端应为准备请求留出额外的检查时间。`model.preloadMs` 为服务端实测的预加载请求耗时，单位为毫秒，保存在模型快照中，不计入单题推理和播放时间。以下为单题示例。
+前端收到 `READY` 后显示被试 ID 输入框。预加载使用 `runtime.timeout_seconds` 作为超时上限，前端应为准备请求留出额外的检查时间。`model.preloadMs` 为服务端实测的预加载请求耗时，单位为毫秒，保存在模型快照中，不计入单题推理和播放时间。以下为单题示例。
 
 ```json
 {
@@ -102,7 +102,21 @@ post_stream_wait_seconds = 2
 
 每个基准同一时刻只允许一个活动实验。正在准备时重复请求返回 409，已有活动实验时还会返回可用于结束实验的 `data.runId`。所有题目执行后仍需显式结束。
 
-### 2. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/items/{itemId}/execute
+### 2. 开始实验 POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/start
+
+在准备返回的当前轮次上提交 `{"participantId":"sub-01"}`。编号必须是字符串，去除首尾空白后不能为空，保留大小写和前导零。无效请求返回 422。引擎将编号写入本轮 `manifest.json`，不写入题库，也不发送给模型。
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {"runId": "0123456789abcdef0123456789abcdef", "participantId": "sub-01"}
+}
+```
+
+收到成功响应后才启动播放和计时。活动实验用相同编号重试返回原结果，换号返回 409。若录入有误，请结束本轮并重新准备。同一编号可以用于不同轮次。写入失败时返回 500，可重试。
+
+### 3. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/items/{itemId}/execute
 
 响应为 `text/event-stream`。前端使用 POST fetch 或现有 `streamSse`，将每条 `data:` 解析成单个 JSON 对象。数据采用 UTF-8，每个事件以空行结束。10 秒无业务数据时发送 `: heartbeat` 注释，忽略即可。处理 HTTP 错误后再开始读流。
 
@@ -141,7 +155,7 @@ data: {"type":"task_completed","itemId":101,"status":"SUCCEEDED"}
 
 #### 播放时序与指标
 
-前端点击开始实验后，每道任务展示前先进行 `intervalSeconds` 秒的静默休息准备（含首题前准备与题间过渡），结束后再发起单题执行请求。发起执行请求即展示题目，按 `questionSeconds` 计时。计时结束后每次取一个块，展示完整的 `blockSeconds`。尚未收到下一块且推理仍在进行时单独显示等待状态，到块后重新计满一块时间。收到终止事件且队列为空时结束本题播放。
+前端收到开始成功响应后，每道任务展示前先进行 `intervalSeconds` 秒的静默休息准备（含首题前准备与题间过渡），结束后再发起单题执行请求。发起执行请求即展示题目，按 `questionSeconds` 计时。计时结束后每次取一个块，展示完整的 `blockSeconds`。尚未收到下一块且推理仍在进行时单独显示等待状态，到块后重新计满一块时间。收到终止事件且队列为空时结束本题播放。
 
 默认理想播放时间依次为第 10、15、20 秒。实际就绪时间若为第 12、16、24 秒，首块等待 2 秒，第二块在第 17 秒播放，第三块在第 22 秒开始等待 2 秒，共等待 2 次、4 秒。
 
@@ -170,7 +184,9 @@ try {
 
 开启思考时，Ollama 的 `num_predict` 同时限制思考和正文的生成总量。若模型在输出选项前达到上限，可提高 [direct.toml](../configs/direct.toml) 中的 `num_predict` 并重新准备实验。该文件也用于 CLI 和 Inspect，复现实验时请核对原轨迹中的生成上限。
 
-### 3. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/finish
+### 4. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/finish
+
+未开始的实验可直接结束。结束响应与最近轨迹的 `participantId` 在未登记或读取旧日志时为 `null`。`startedAt` 仍记录准备阶段创建清单的时间，`elapsedMs` 包含等待录入的时间。
 
 结束时会取消运行中的题目并记为 FAILED，未执行题记为 SKIPPED。全部题目已尝试且结束时无在途推理则为 COMPLETED，否则为 STOPPED。重复结束返回相同结果。
 
@@ -179,6 +195,7 @@ try {
   "code":200,"message":"success",
   "data":{
     "benchmark":"logiqa2","runId":"0123456789abcdef0123456789abcdef","status":"COMPLETED",
+    "participantId":"sub-01",
     "startedAt":"2026-12-16T10:00:00Z","finishedAt":"2026-12-16T10:00:20Z",
     "elapsedMs":20000,
     "summary":{"total":1,"pending":0,"running":0,"succeeded":1,"failed":0,"skipped":0}
@@ -186,7 +203,7 @@ try {
 }
 ```
 
-### 4. GET /engine/api/v1/benchmarks/logiqa2/experiments/latest/trace
+### 5. GET /engine/api/v1/benchmarks/logiqa2/experiments/latest/trace
 
 返回 LogiQA2 最近结束的一组，包括 STOPPED 和服务中断恢复的 INTERRUPTED 实验。正在运行的实验和初始化失败均不会覆盖该记录。无需数据库或模型在线。以下为单题轨迹示例，模型元数据及模板内容已简化。
 
@@ -195,6 +212,7 @@ try {
   "code":200,"message":"success",
   "data":{
     "benchmark":"logiqa2","runId":"0123456789abcdef0123456789abcdef","status":"COMPLETED",
+    "participantId":"sub-01",
     "startedAt":"2026-12-16T10:00:00Z","finishedAt":"2026-12-16T10:00:20Z","elapsedMs":20000,
     "summary":{"total":1,"pending":0,"running":0,"succeeded":1,"failed":0,"skipped":0},
     "config":{
