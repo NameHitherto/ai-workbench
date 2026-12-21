@@ -144,12 +144,17 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
   });
 
   let submittedReviewBody: unknown = null;
+  let round = 0;
 
   await page.route('**/engine/api/v1/benchmarks/logiqa2/experiments/prepare', async (route) => {
+    const payload = buildPreparedPayload();
+    if (++round > 1) {
+      payload.data.runId = '0123456789abcdef0123456789abcdef';
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(buildPreparedPayload()),
+      body: JSON.stringify(payload),
     });
   });
 
@@ -321,8 +326,15 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
   await expect(page.getByTestId('auto-mind-wandering-banner')).not.toBeVisible();
   await page.getByRole('button', { name: '完成全部复核' }).click();
 
-  // 6. 点击保存实验研究数据 (.json) 并校验导出的文件内容
+  // 6. 下一轮输入不能改变上一轮的编号、文件名或导出内容。
   await expect(page.getByTestId('research-export-card')).toBeVisible();
+  const previousId = page.getByLabel('本轮被试 ID（只读）');
+  await expect(previousId).not.toBeEditable();
+  await page.getByRole('button', { name: '实验准备', exact: true }).click();
+  const nextId = page.getByLabel('被试 ID', { exact: true });
+  await expect(nextId).toHaveValue('');
+  await nextId.fill('sub-e2e-02');
+  await expect(previousId).toHaveValue('sub-e2e-01');
   const downloadPromise = page.waitForEvent('download');
   await page.getByTestId('save-research-json-btn').click();
   const download = await downloadPromise;

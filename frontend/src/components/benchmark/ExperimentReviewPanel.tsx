@@ -48,8 +48,6 @@ interface ExperimentReviewPanelProps {
   reviewResult: ExperimentReviewResult | null;
   reviewError: string;
   onRetryReview: () => void;
-  participantId: string;
-  onChangeParticipantId: (next: string) => void;
 }
 
 function formatWindowSpan(win: VisualWindow | null | undefined): string {
@@ -80,9 +78,8 @@ export default function ExperimentReviewPanel({
   reviewResult,
   reviewError,
   onRetryReview,
-  participantId,
-  onChangeParticipantId,
 }: ExperimentReviewPanelProps) {
+  const participantId = session.initialParticipantId;
   const ratingsSubmitted = useMemo(() => buildReviewRequestItems(session), [session]);
   const succeededCount = ratingsSubmitted.length;
   const disapprovedCount = ratingsSubmitted.filter((r) => !r.participantCorrect).length;
@@ -251,7 +248,6 @@ export default function ExperimentReviewPanel({
 
     const payload = buildResearchExportPayload({
       session,
-      participantId,
       participantNotes: sessionNotes,
       reviewStatus: resolvedStatus,
       reviewResult,
@@ -369,14 +365,13 @@ export default function ExperimentReviewPanel({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <label className="space-y-1">
           <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-            被试编号（participantId）
+            本轮被试 ID（只读）
           </span>
           <input
             type="text"
             value={participantId}
-            onChange={(e) => onChangeParticipantId(e.target.value)}
-            placeholder="例如 sub-01"
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+            readOnly
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100"
           />
         </label>
 

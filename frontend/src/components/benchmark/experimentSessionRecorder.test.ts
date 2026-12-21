@@ -420,7 +420,6 @@ test('时钟对齐记录器：精确记录实验全节点、静默休息按键�
 
   const payload = buildResearchExportPayload({
     session,
-    participantId: 'sub-07',
     participantNotes: 'EEG 同步采集批次 A',
     reviewStatus: 'completed',
     reviewResult,

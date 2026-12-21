@@ -76,6 +76,7 @@ export default function ExperimentEntryPanel() {
     setFinishError('');
     try {
       const result = await benchmarkExperimentApi.prepareLogiQa2Experiment();
+      setParticipantId('');
       setStartError('');
       setPrepared(result);
     } catch (err) {
@@ -356,8 +357,6 @@ export default function ExperimentEntryPanel() {
           reviewResult={reviewResult}
           reviewError={reviewError}
           onRetryReview={() => void runExperimentReview(lastSession)}
-          participantId={participantId}
-          onChangeParticipantId={setParticipantId}
         />
       )}
 

@@ -1314,7 +1314,6 @@ export function buildMindWanderingIntervals(
 
 export interface BuildResearchExportParams {
   session: CapturedExperimentSession;
-  participantId?: string;
   participantNotes?: string;
   reviewStatus: 'completed' | 'skipped_no_succeeded_items' | 'failed';
   reviewResult: ExperimentReviewResult | null;
@@ -1328,7 +1327,6 @@ export function buildResearchExportPayload(
 ): ExperimentResearchExportPayload {
   const { session, reviewResult, evaluations } = params;
   const exportedAtIso = (params.exportedAt ?? new Date()).toISOString();
-  const normalizedParticipantId = (params.participantId ?? session.initialParticipantId).trim();
   const normalizedNotes = (params.participantNotes ?? '').trim();
 
   const mindWanderingIntervals = buildMindWanderingIntervals(session, evaluations);
@@ -1383,7 +1381,7 @@ export function buildResearchExportPayload(
     schemaVersion: 'logiqa2-study-v1',
     exportedAt: exportedAtIso,
     participant: {
-      participantId: normalizedParticipantId || null,
+      participantId: session.initialParticipantId,
       notes: normalizedNotes || null,
     },
     experiment: {
