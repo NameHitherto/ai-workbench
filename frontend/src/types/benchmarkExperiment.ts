@@ -473,3 +473,110 @@ export interface CapturedExperimentSession {
   triggerEvents: TriggerPressRecord[];
   timelineEvents: TimelineEventRecord[];
 }
+
+export type DisagreementType = 'missed_error' | 'flagged_correct';
+
+export type DisagreementAttributionReason =
+  | 'mind_wandering'
+  | 'misled_by_model'
+  | 'question_difficulty'
+  | 'insufficient_reading_time'
+  | 'forgot_or_late_trigger'
+  | 'model_reasoning_flaw'
+  | 'participant_misjudgment'
+  | 'accidental_trigger'
+  | 'extraction_mismatch'
+  | 'other';
+
+export interface MindWanderingSubStageSelection {
+  stageType: 'question_center' | 'response_block';
+  blockIndex: number | null;
+}
+
+export interface DisagreementReviewEvaluation {
+  itemId: number;
+  disagreementType: DisagreementType;
+  goldAnswer: string;
+  modelAnswer: string;
+  modelCorrect: boolean;
+  participantCorrect: boolean;
+  selectedOptionIndex: number;
+  selectedAnswerLabel: string;
+  selectedOptionText: string;
+  retestCorrect: boolean;
+  retestStartedIsoUtc: string;
+  retestSubmittedIsoUtc: string;
+  retestDurationMs: number;
+  autoMindWanderingCandidate: boolean;
+  confirmedMindWandering: boolean;
+  attributionReason: DisagreementAttributionReason;
+  selectedSubStages: MindWanderingSubStageSelection[];
+  notes: string;
+}
+
+export interface MindWanderingInterval {
+  itemId: number;
+  itemOrder: number;
+  granularity: 'full_item' | 'sub_stage';
+  stageType: 'full_presentation' | 'question_center' | 'response_block';
+  stageLabel: string;
+  blockIndex: number | null;
+  channel: ExperimentBlockChannel | null;
+  window: VisualWindow;
+  itemFullWindow: VisualWindow;
+  evidence: {
+    disagreementType: DisagreementType;
+    blindRetestCorrect: boolean;
+    autoCandidate: boolean;
+    attributionReason: DisagreementAttributionReason;
+    notes: string | null;
+  };
+}
+
+export interface ExperimentResearchExportPayload {
+  schemaVersion: 'logiqa2-study-v1';
+  exportedAt: string;
+  participant: {
+    participantId: string | null;
+    notes: string | null;
+  };
+  experiment: {
+    benchmark: string;
+    runId: string;
+    paradigm: ExperimentParadigm;
+    showBlockWaitProgress: boolean;
+    interruptedByUser: boolean;
+    triggerBinding: TriggerBindingConfig;
+    model: PreparedModelInfo;
+    playbackConfig: ExperimentPlaybackInfo;
+    engineManifest: ExperimentManifest | null;
+  };
+  clockAlignment: ClockAlignmentMeta;
+  participantRatingsSubmitted: ParticipantRatingItem[];
+  mindWanderingSummary: {
+    mindWanderingItemIds: number[];
+    mindWanderingItemCount: number;
+    intervalCount: number;
+    totalDurationMs: number;
+  };
+  mindWanderingIntervals: MindWanderingInterval[];
+  review: {
+    status: 'completed' | 'skipped_no_succeeded_items' | 'failed';
+    reviewId: string | null;
+    reviewedCount: number;
+    errorMessage: string | null;
+    unresolved: ReviewUnresolvedItem[];
+    evaluations: DisagreementReviewEvaluation[];
+  };
+  triggerEvents: TriggerPressRecord[];
+  items: Array<
+    CapturedItemSession & {
+      goldAnswer: string | null;
+      modelExtractedAnswer: string | null;
+      modelCorrect: boolean | null;
+      unresolvedReason: ReviewUnresolvedReason | null;
+      reviewEvaluation: DisagreementReviewEvaluation | null;
+    }
+  >;
+  timelineEvents: TimelineEventRecord[];
+}

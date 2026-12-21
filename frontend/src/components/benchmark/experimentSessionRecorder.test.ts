@@ -2,17 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type {
+  DisagreementReviewEvaluation,
   ExperimentBlockEvent,
   ExperimentManifest,
+  ExperimentReviewResult,
   PreparedExperiment,
 } from '../../types/benchmarkExperiment.ts';
 import {
+  buildMindWanderingIntervals,
+  buildResearchExportFilename,
+  buildResearchExportPayload,
   buildReviewRequestItems,
+  checkBlindRetestCorrect,
   DEFAULT_TRIGGER_BINDING,
   ExperimentSessionRecorder,
+  getInitialDisagreementAttribution,
   isForbiddenTriggerKeyCode,
   matchesGamepadButton,
   matchesKeyboardTrigger,
+  resolveChoiceAnswerLabel,
 } from './experimentSessionRecorder.ts';
 
 function createSamplePreparedExperiment(): PreparedExperiment {
@@ -101,7 +109,57 @@ test('触发键匹配：支持物理键码匹配、忽略长按 repeat、拦截 
   );
 });
 
-test('时钟对齐记录器：精确记录实验全节点、静默休息按键隔离、题内锁定不认可', () => {
+test('MRC 与 NLI 盲答正误判定与默认走神归因规则', () => {
+  assert.equal(resolveChoiceAnswerLabel(1, ['甲', '乙'], 'MRC'), 'B');
+  assert.equal(resolveChoiceAnswerLabel(1, ['entailed', 'not entailed'], 'NLI'), 'not entailed');
+
+  assert.equal(checkBlindRetestCorrect(1, ['甲', '乙'], 'B', 'MRC'), true);
+  assert.equal(checkBlindRetestCorrect(0, ['甲', '乙'], 'B', 'MRC'), false);
+  assert.equal(
+    checkBlindRetestCorrect(0, ['entailed', 'not entailed'], 'entailed', 'NLI'),
+    true,
+  );
+
+  // 模型答错、被试实验时未按触发键(participantCorrect=true)，盲答答对 -> 自动判定走神候选
+  const autoMw = getInitialDisagreementAttribution(
+    {
+      itemId: 101,
+      context: '材料',
+      question: '问题',
+      options: ['甲', '乙'],
+      goldAnswer: 'B',
+      modelAnswer: 'A',
+      modelCorrect: false,
+      participantCorrect: true,
+    },
+    true,
+  );
+  assert.equal(autoMw.disagreementType, 'missed_error');
+  assert.equal(autoMw.autoMindWanderingCandidate, true);
+  assert.equal(autoMw.confirmedMindWandering, true);
+  assert.equal(autoMw.attributionReason, 'mind_wandering');
+
+  // 模型答对、被试按下触发键(participantCorrect=false)，盲答答对 -> 默认归因模型中间推理瑕疵
+  const flagged = getInitialDisagreementAttribution(
+    {
+      itemId: 102,
+      context: 'Premise',
+      question: 'Conclusion',
+      options: ['entailed', 'not entailed'],
+      goldAnswer: 'entailed',
+      modelAnswer: 'entailed',
+      modelCorrect: true,
+      participantCorrect: false,
+    },
+    true,
+  );
+  assert.equal(flagged.disagreementType, 'flagged_correct');
+  assert.equal(flagged.autoMindWanderingCandidate, false);
+  assert.equal(flagged.confirmedMindWandering, false);
+  assert.equal(flagged.attributionReason, 'model_reasoning_flaw');
+});
+
+test('时钟对齐记录器：精确记录实验全节点、静默休息按键隔离、题内锁定不认可及研究 JSON 走神时间段导出', () => {
   let monoNow = 1000;
   const originEpoch = 1_766_230_000_000;
   const recorder = new ExperimentSessionRecorder({
@@ -298,4 +356,89 @@ test('时钟对齐记录器：精确记录实验全节点、静默休息按键�
     { itemId: 101, participantCorrect: true },
     { itemId: 102, participantCorrect: false },
   ]);
+
+  // 构造复核评价：第 101 题确认为走神，并细化勾选了第 2 个响应块；同时验证未勾选子阶段时的整题回退
+  const evalSubStage: DisagreementReviewEvaluation = {
+    itemId: 101,
+    disagreementType: 'missed_error',
+    goldAnswer: 'B',
+    modelAnswer: 'A',
+    modelCorrect: false,
+    participantCorrect: true,
+    selectedOptionIndex: 1,
+    selectedAnswerLabel: 'B',
+    selectedOptionText: '乙',
+    retestCorrect: true,
+    retestStartedIsoUtc: '2026-12-20T10:01:00.000Z',
+    retestSubmittedIsoUtc: '2026-12-20T10:01:04.200Z',
+    retestDurationMs: 4200,
+    autoMindWanderingCandidate: true,
+    confirmedMindWandering: true,
+    attributionReason: 'mind_wandering',
+    selectedSubStages: [{ stageType: 'response_block', blockIndex: 2 }],
+    notes: '看正文结论块时走神了',
+  };
+
+  const subIntervals = buildMindWanderingIntervals(session, [evalSubStage]);
+  assert.equal(subIntervals.length, 1);
+  assert.equal(subIntervals[0].granularity, 'sub_stage');
+  assert.equal(subIntervals[0].blockIndex, 2);
+  // 响应块 #2 上屏点 9816 -> 结束点 11700，持续 1884ms
+  assert.equal(subIntervals[0].window.painted?.relativeMs, 8816);
+  assert.equal(subIntervals[0].window.end?.relativeMs, 10700);
+  assert.equal(subIntervals[0].window.durationMs, 1884);
+  // 仍附带整题完整呈现窗口 (3032 -> 11700, 持续 8668ms)
+  assert.equal(subIntervals[0].itemFullWindow.durationMs, 8668);
+
+  // 未细化子阶段时默认使用整题呈现区间
+  const fullIntervals = buildMindWanderingIntervals(session, [
+    { ...evalSubStage, selectedSubStages: [] },
+  ]);
+  assert.equal(fullIntervals.length, 1);
+  assert.equal(fullIntervals[0].granularity, 'full_item');
+  assert.equal(fullIntervals[0].window.durationMs, 8668);
+
+  const reviewResult: ExperimentReviewResult = {
+    runId: session.runId,
+    reviewId: 'abcdef0123456789abcdef0123456789',
+    reviewedCount: 2,
+    disagreements: [
+      {
+        itemId: 101,
+        context: '甲和乙中只有乙到场。',
+        question: '谁到场了？',
+        options: ['甲', '乙'],
+        goldAnswer: 'B',
+        modelAnswer: 'A',
+        modelCorrect: false,
+        participantCorrect: true,
+      },
+    ],
+    unresolved: [],
+  };
+
+  const payload = buildResearchExportPayload({
+    session,
+    participantId: 'sub-07',
+    participantNotes: 'EEG 同步采集批次 A',
+    reviewStatus: 'completed',
+    reviewResult,
+    evaluations: [evalSubStage],
+    exportedAt: new Date('2026-12-20T14:00:00Z'),
+  });
+
+  assert.equal(payload.schemaVersion, 'logiqa2-study-v1');
+  assert.equal(payload.participant.participantId, 'sub-07');
+  assert.equal(payload.mindWanderingSummary.mindWanderingItemCount, 1);
+  assert.equal(payload.mindWanderingSummary.totalDurationMs, 1884);
+  assert.equal(payload.items[0].modelCorrect, false);
+  // 第 102 题不在 disagreements 中且 participantCorrect=false，推断 modelCorrect=false（即被试质疑正确）
+  assert.equal(payload.items[1].modelCorrect, false);
+
+  const fileName = buildResearchExportFilename(
+    session.runId,
+    'sub-07',
+    new Date(2026, 11, 20, 21, 55, 9),
+  );
+  assert.equal(fileName, 'logiqa2_study_sub-07_01234567_20261220-215509.json');
 });

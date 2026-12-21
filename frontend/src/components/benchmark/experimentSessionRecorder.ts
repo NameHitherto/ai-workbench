@@ -4,13 +4,21 @@ import type {
   CapturedItemSession,
   ClockAlignmentMeta,
   ClockPoint,
+  DisagreementAttributionReason,
+  DisagreementReviewEvaluation,
+  DisagreementType,
   ExperimentBlockEvent,
   ExperimentManifest,
   ExperimentParadigm,
+  ExperimentResearchExportPayload,
+  ExperimentReviewResult,
   ExperimentSseEvent,
+  MindWanderingInterval,
   ParticipantRatingItem,
   PlaybackPhaseName,
   PreparedExperiment,
+  ReviewDisagreementItem,
+  ReviewUnresolvedReason,
   TimelineEventRecord,
   TimelineEventType,
   TriggerBindingConfig,
@@ -178,6 +186,195 @@ export function matchesGamepadButton(
     return true;
   }
   return buttonIndex === binding.gamepad.buttonIndex;
+}
+
+function formatLetter(index: number): string {
+  if (index < 0 || index >= 26) {
+    return String(index + 1);
+  }
+  return String.fromCharCode(65 + index);
+}
+
+export function resolveChoiceAnswerLabel(
+  optionIndex: number,
+  options: ReadonlyArray<string>,
+  task: string,
+): string {
+  if (task.trim().toUpperCase() === 'NLI') {
+    return options[optionIndex] ?? formatLetter(optionIndex);
+  }
+  return formatLetter(optionIndex);
+}
+
+export function checkBlindRetestCorrect(
+  optionIndex: number,
+  options: ReadonlyArray<string>,
+  goldAnswer: string,
+  task: string,
+): boolean {
+  const normalizedGold = goldAnswer.trim();
+  if (!normalizedGold || optionIndex < 0 || optionIndex >= options.length) {
+    return false;
+  }
+  if (task.trim().toUpperCase() === 'NLI') {
+    return (options[optionIndex] ?? '').trim().toLowerCase() === normalizedGold.toLowerCase();
+  }
+  return formatLetter(optionIndex).toUpperCase() === normalizedGold.toUpperCase();
+}
+
+export function formatAnswerWithOptionText(
+  answer: string,
+  options: ReadonlyArray<string>,
+  task: string,
+): string {
+  const normalized = answer.trim();
+  if (!normalized) {
+    return '—';
+  }
+  if (task.trim().toUpperCase() === 'NLI') {
+    const idx = options.findIndex((opt) => opt.trim().toLowerCase() === normalized.toLowerCase());
+    if (idx >= 0) {
+      return `${formatLetter(idx)}. ${options[idx]}`;
+    }
+    return normalized;
+  }
+  if (normalized.length === 1) {
+    const idx = normalized.toUpperCase().charCodeAt(0) - 65;
+    if (idx >= 0 && idx < options.length) {
+      return `${formatLetter(idx)}. ${options[idx]}`;
+    }
+  }
+  return normalized;
+}
+
+export function getDisagreementType(disagreement: ReviewDisagreementItem): DisagreementType {
+  return !disagreement.modelCorrect && disagreement.participantCorrect
+    ? 'missed_error'
+    : 'flagged_correct';
+}
+
+export interface AttributionOptionMeta {
+  value: DisagreementAttributionReason;
+  label: string;
+  description: string;
+  applicableTo: ReadonlyArray<DisagreementType>;
+  impliesMindWandering: boolean;
+}
+
+export const ATTRIBUTION_REASON_OPTIONS: ReadonlyArray<AttributionOptionMeta> = [
+  {
+    value: 'mind_wandering',
+    label: '走神 / 注意力游离',
+    description: '当时注意力短暂偏离，未能专注审视模型的推理过程或结论',
+    applicableTo: ['missed_error', 'flagged_correct'],
+    impliesMindWandering: true,
+  },
+  {
+    value: 'misled_by_model',
+    label: '被模型推理思路误导',
+    description: '认真阅读了模型输出，但被模型表面合理的错误论证说服',
+    applicableTo: ['missed_error'],
+    impliesMindWandering: false,
+  },
+  {
+    value: 'question_difficulty',
+    label: '题目本身推理困难 / 理解偏差',
+    description: '对该题逻辑关系判断不一致，并非因为注意力游离',
+    applicableTo: ['missed_error', 'flagged_correct'],
+    impliesMindWandering: false,
+  },
+  {
+    value: 'insufficient_reading_time',
+    label: '呈现节奏较快未读完',
+    description: '题目或响应块停留时间不足，未来得及完成核验',
+    applicableTo: ['missed_error', 'flagged_correct'],
+    impliesMindWandering: false,
+  },
+  {
+    value: 'forgot_or_late_trigger',
+    label: '已察觉异常但漏按 / 延迟按下触发键',
+    description: '实验时发现了问题，但在切换到下一阶段前未能及时按下触发键',
+    applicableTo: ['missed_error'],
+    impliesMindWandering: false,
+  },
+  {
+    value: 'model_reasoning_flaw',
+    label: '模型中间推理有瑕疵（最终答案碰巧正确）',
+    description: '模型提取出的最终选项虽与标准答案一致，但推导步骤存在逻辑漏洞',
+    applicableTo: ['flagged_correct'],
+    impliesMindWandering: false,
+  },
+  {
+    value: 'participant_misjudgment',
+    label: '实验时自身瞬时判断有误',
+    description: '专注阅读了内容，但当时对选项真假做出了错误判断',
+    applicableTo: ['flagged_correct'],
+    impliesMindWandering: false,
+  },
+  {
+    value: 'accidental_trigger',
+    label: '误触触发键',
+    description: '手指误碰键盘或手柄按键，本意并非质疑该题',
+    applicableTo: ['flagged_correct'],
+    impliesMindWandering: false,
+  },
+  {
+    value: 'extraction_mismatch',
+    label: '提取答案与模型正文表述不一致',
+    description: '模型正文实际表达存疑或模糊，自动提取出的选项未能反映正文问题',
+    applicableTo: ['missed_error', 'flagged_correct'],
+    impliesMindWandering: false,
+  },
+  {
+    value: 'other',
+    label: '其他原因（在备注中说明）',
+    description: '不属于以上分类的其他主观或环境因素',
+    applicableTo: ['missed_error', 'flagged_correct'],
+    impliesMindWandering: false,
+  },
+];
+
+export const UNRESOLVED_REASON_LABELS: Record<ReviewUnresolvedReason, string> = {
+  TASK_FAILED: '单题推理失败或提前取消',
+  INVALID_RECORD: '原始响应记录缺失或损坏',
+  EMPTY_CONTENT: '模型未输出正文内容',
+  UNKNOWN: '模型输出无法提取出唯一选项',
+  EXTRACTION_FAILED: '答案提取模型调用超时或格式异常',
+};
+
+export function getInitialDisagreementAttribution(
+  disagreement: ReviewDisagreementItem,
+  retestCorrect: boolean,
+): {
+  disagreementType: DisagreementType;
+  autoMindWanderingCandidate: boolean;
+  confirmedMindWandering: boolean;
+  attributionReason: DisagreementAttributionReason;
+} {
+  const disagreementType = getDisagreementType(disagreement);
+  if (disagreementType === 'missed_error') {
+    if (retestCorrect) {
+      return {
+        disagreementType,
+        autoMindWanderingCandidate: true,
+        confirmedMindWandering: true,
+        attributionReason: 'mind_wandering',
+      };
+    }
+    return {
+      disagreementType,
+      autoMindWanderingCandidate: false,
+      confirmedMindWandering: false,
+      attributionReason: 'question_difficulty',
+    };
+  }
+
+  return {
+    disagreementType,
+    autoMindWanderingCandidate: false,
+    confirmedMindWandering: false,
+    attributionReason: retestCorrect ? 'model_reasoning_flaw' : 'participant_misjudgment',
+  };
 }
 
 export interface SessionRecorderInitOptions {
@@ -1011,4 +1208,238 @@ export function buildReviewRequestItems(
       itemId: item.snapshot.itemId,
       participantCorrect: item.participantCorrect,
     }));
+}
+
+export function buildMindWanderingIntervals(
+  session: CapturedExperimentSession,
+  evaluations: ReadonlyArray<DisagreementReviewEvaluation>,
+): MindWanderingInterval[] {
+  const intervals: MindWanderingInterval[] = [];
+  const itemMap = new Map<number, CapturedItemSession>(
+    session.items.map((item) => [item.snapshot.itemId, item]),
+  );
+
+  for (const evaluation of evaluations) {
+    if (!evaluation.confirmedMindWandering) {
+      continue;
+    }
+    const item = itemMap.get(evaluation.itemId);
+    if (!item) {
+      continue;
+    }
+    const fallbackWindow = item.questionWindow ?? item.displayedBlocks[0]?.displayWindow ?? null;
+    const itemFullWindow = item.fullPresentationWindow ?? fallbackWindow;
+    if (!itemFullWindow) {
+      continue;
+    }
+
+    const evidence = {
+      disagreementType: evaluation.disagreementType,
+      blindRetestCorrect: evaluation.retestCorrect,
+      autoCandidate: evaluation.autoMindWanderingCandidate,
+      attributionReason: evaluation.attributionReason,
+      notes: evaluation.notes.trim() ? evaluation.notes.trim() : null,
+    };
+
+    if (evaluation.selectedSubStages.length === 0) {
+      intervals.push({
+        itemId: evaluation.itemId,
+        itemOrder: item.order,
+        granularity: 'full_item',
+        stageType: 'full_presentation',
+        stageLabel: `任务 #${item.order}（ID: ${evaluation.itemId}）完整呈现区间`,
+        blockIndex: null,
+        channel: null,
+        window: structuredClone(itemFullWindow),
+        itemFullWindow: structuredClone(itemFullWindow),
+        evidence,
+      });
+      continue;
+    }
+
+    let matchedSubStage = false;
+    for (const sub of evaluation.selectedSubStages) {
+      if (sub.stageType === 'question_center' && item.questionWindow) {
+        matchedSubStage = true;
+        intervals.push({
+          itemId: evaluation.itemId,
+          itemOrder: item.order,
+          granularity: 'sub_stage',
+          stageType: 'question_center',
+          stageLabel: `任务 #${item.order} · 题目呈现阶段`,
+          blockIndex: null,
+          channel: null,
+          window: structuredClone(item.questionWindow),
+          itemFullWindow: structuredClone(itemFullWindow),
+          evidence,
+        });
+      } else if (sub.stageType === 'response_block' && sub.blockIndex !== null) {
+        const matchedBlock = item.displayedBlocks.find((b) => b.blockIndex === sub.blockIndex);
+        if (matchedBlock) {
+          matchedSubStage = true;
+          intervals.push({
+            itemId: evaluation.itemId,
+            itemOrder: item.order,
+            granularity: 'sub_stage',
+            stageType: 'response_block',
+            stageLabel: `任务 #${item.order} · 响应块 #${matchedBlock.blockIndex}`,
+            blockIndex: matchedBlock.blockIndex,
+            channel: matchedBlock.channel,
+            window: structuredClone(matchedBlock.displayWindow),
+            itemFullWindow: structuredClone(itemFullWindow),
+            evidence,
+          });
+        }
+      }
+    }
+
+    if (!matchedSubStage) {
+      intervals.push({
+        itemId: evaluation.itemId,
+        itemOrder: item.order,
+        granularity: 'full_item',
+        stageType: 'full_presentation',
+        stageLabel: `任务 #${item.order}（ID: ${evaluation.itemId}）完整呈现区间`,
+        blockIndex: null,
+        channel: null,
+        window: structuredClone(itemFullWindow),
+        itemFullWindow: structuredClone(itemFullWindow),
+        evidence,
+      });
+    }
+  }
+
+  return intervals;
+}
+
+export interface BuildResearchExportParams {
+  session: CapturedExperimentSession;
+  participantId?: string;
+  participantNotes?: string;
+  reviewStatus: 'completed' | 'skipped_no_succeeded_items' | 'failed';
+  reviewResult: ExperimentReviewResult | null;
+  reviewError?: string | null;
+  evaluations: ReadonlyArray<DisagreementReviewEvaluation>;
+  exportedAt?: Date;
+}
+
+export function buildResearchExportPayload(
+  params: BuildResearchExportParams,
+): ExperimentResearchExportPayload {
+  const { session, reviewResult, evaluations } = params;
+  const exportedAtIso = (params.exportedAt ?? new Date()).toISOString();
+  const normalizedParticipantId = (params.participantId ?? session.initialParticipantId).trim();
+  const normalizedNotes = (params.participantNotes ?? '').trim();
+
+  const mindWanderingIntervals = buildMindWanderingIntervals(session, evaluations);
+  const mindWanderingItemIds = Array.from(
+    new Set(mindWanderingIntervals.map((interval) => interval.itemId)),
+  );
+  const totalDurationMs = roundMs(
+    mindWanderingIntervals.reduce(
+      (sum, interval) => sum + (interval.window.durationMs ?? 0),
+      0,
+    ),
+  );
+
+  const disagreementById = new Map<number, ReviewDisagreementItem>(
+    (reviewResult?.disagreements ?? []).map((item) => [item.itemId, item]),
+  );
+  const unresolvedById = new Map<number, ReviewUnresolvedReason>(
+    (reviewResult?.unresolved ?? []).map((item) => [item.itemId, item.reason]),
+  );
+  const evaluationById = new Map<number, DisagreementReviewEvaluation>(
+    evaluations.map((ev) => [ev.itemId, ev]),
+  );
+
+  const enrichedItems = session.items.map((item) => {
+    const itemId = item.snapshot.itemId;
+    const disagreement = disagreementById.get(itemId) ?? null;
+    const unresolvedReason = unresolvedById.get(itemId) ?? null;
+    const reviewEvaluation = evaluationById.get(itemId) ?? null;
+
+    // 若复核已完成、该题 SUCCEEDED、非 unresolved 且不在 disagreements 中，则 modelCorrect 与 participantCorrect 一致
+    const inferredModelCorrect =
+      disagreement !== null
+        ? disagreement.modelCorrect
+        : params.reviewStatus === 'completed' &&
+            reviewResult !== null &&
+            item.status === 'SUCCEEDED' &&
+            unresolvedReason === null
+          ? item.participantCorrect
+          : null;
+
+    return {
+      ...structuredClone(item),
+      goldAnswer: disagreement?.goldAnswer ?? null,
+      modelExtractedAnswer: disagreement?.modelAnswer ?? null,
+      modelCorrect: inferredModelCorrect,
+      unresolvedReason,
+      reviewEvaluation: reviewEvaluation ? structuredClone(reviewEvaluation) : null,
+    };
+  });
+
+  return {
+    schemaVersion: 'logiqa2-study-v1',
+    exportedAt: exportedAtIso,
+    participant: {
+      participantId: normalizedParticipantId || null,
+      notes: normalizedNotes || null,
+    },
+    experiment: {
+      benchmark: session.benchmark,
+      runId: session.runId,
+      paradigm: session.paradigm,
+      showBlockWaitProgress: session.showBlockWaitProgress,
+      interruptedByUser: session.interruptedByUser,
+      triggerBinding: structuredClone(session.triggerBinding),
+      model: structuredClone(session.model),
+      playbackConfig: structuredClone(session.playback),
+      engineManifest: session.manifest ? structuredClone(session.manifest) : null,
+    },
+    clockAlignment: structuredClone(session.clockAlignment),
+    participantRatingsSubmitted: buildReviewRequestItems(session),
+    mindWanderingSummary: {
+      mindWanderingItemIds,
+      mindWanderingItemCount: mindWanderingItemIds.length,
+      intervalCount: mindWanderingIntervals.length,
+      totalDurationMs,
+    },
+    mindWanderingIntervals,
+    review: {
+      status: params.reviewStatus,
+      reviewId: reviewResult?.reviewId ?? null,
+      reviewedCount: reviewResult?.reviewedCount ?? 0,
+      errorMessage: params.reviewError?.trim() ? params.reviewError.trim() : null,
+      unresolved: structuredClone(reviewResult?.unresolved ?? []),
+      evaluations: structuredClone([...evaluations]),
+    },
+    triggerEvents: structuredClone(session.triggerEvents),
+    items: enrichedItems,
+    timelineEvents: structuredClone(session.timelineEvents),
+  };
+}
+
+export function buildResearchExportFilename(
+  runId: string,
+  participantId?: string,
+  now: Date = new Date(),
+): string {
+  const safeParticipant = (participantId ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = [
+    now.getFullYear(),
+    pad(now.getMonth() + 1),
+    pad(now.getDate()),
+    '-',
+    pad(now.getHours()),
+    pad(now.getMinutes()),
+    pad(now.getSeconds()),
+  ].join('');
+  const runPrefix = runId.slice(0, 8) || 'run';
+  const subjectPart = safeParticipant ? `${safeParticipant}_` : '';
+  return `logiqa2_study_${subjectPart}${runPrefix}_${stamp}.json`;
 }
