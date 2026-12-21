@@ -23,6 +23,12 @@ class ItemSnapshot(Record):
     item_id: int
 
 
+class ChoiceSnapshot(ItemSnapshot):
+    context: str | None
+    question: str
+    options: list[str] = Field(min_length=2, max_length=26)
+
+
 class TaskRecord(Record):
     item_id: int
     status: TaskStatus = "PENDING"

@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...experiments.state import ItemSnapshot
+from ...experiments.state import ChoiceSnapshot
 
 
 class Question(BaseModel):
@@ -26,12 +26,9 @@ class Item(BaseModel):
     content_sha256: str
 
 
-class LogiQA2Snapshot(ItemSnapshot):
-    task: str
-    language: str
-    context: str | None
-    question: str
-    options: list[str]
+class LogiQA2Snapshot(ChoiceSnapshot):
+    task: Literal["MRC", "NLI"]
+    language: Literal["zh", "en"]
     dataset_id: int
     split: str
     source_id: str

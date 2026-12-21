@@ -5,10 +5,11 @@ from pathlib import Path
 from ...config import Experiment
 from ...models.ollama.client import Ollama
 from ...tracing.recorder import Recorder
+from ..base import ReviewItem
 from .context import load_templates, template_key
 from .direct import run_direct
 from .items import LogiQA2Snapshot, Question
-from .repository import load_items
+from .repository import load_items, load_targets
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,22 @@ class LogiQA2Group:
 class LogiQA2Adapter:
     slug = "logiqa2"
     title = "LogiQA2"
+
+    def review_items(self, dsn: str, snapshots: list[dict]) -> list[ReviewItem]:
+        items = [LogiQA2Snapshot.model_validate(data) for data in snapshots]
+        targets = load_targets(dsn, items)
+        result = []
+        for item in items:
+            labels = (
+                item.options
+                if item.task == "NLI"
+                else [chr(65 + i) for i in range(len(item.options))]
+            )
+            target = targets[item.item_id]
+            if target not in labels:
+                raise ValueError(f"题目 {item.item_id} 标准答案无效")
+            result.append(ReviewItem(item, labels, target))
+        return result
 
     def prepare_group(self, dsn: str, item_ids: list[int], inference: Experiment) -> LogiQA2Group:
         items = load_items(dsn, item_ids)

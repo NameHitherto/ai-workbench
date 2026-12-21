@@ -1,7 +1,36 @@
 import psycopg
 from psycopg.rows import dict_row
 
-from .items import Example, Item, Question
+from .items import Example, Item, LogiQA2Snapshot, Question
+
+
+def load_targets(dsn: str, snapshots: list[LogiQA2Snapshot]) -> dict[int, str]:
+    """Read answer keys only during review, checking against the original dataset and item."""
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+        conn.read_only = True
+        rows = conn.execute(
+            """
+            SELECT i.id, i.dataset_id, i.content_hash, d.content_sha256, i.gold_answer
+            FROM public.benchmark_item i
+            JOIN public.benchmark_dataset d ON d.id = i.dataset_id
+            WHERE i.id = ANY(%s) AND d.benchmark_code = 'LOGIQA2'
+              AND d.status = 'READY' AND d.content_sha256 IS NOT NULL
+            """,
+            ([item.item_id for item in snapshots],),
+        ).fetchall()
+    by_id = {row["id"]: row for row in rows}
+    targets = {}
+    for item in snapshots:
+        row = by_id.get(item.item_id)
+        if (
+            not row
+            or row["dataset_id"] != item.dataset_id
+            or row["content_hash"] != item.item_hash
+            or row["content_sha256"] != item.dataset_hash
+        ):
+            raise ValueError(f"题目 {item.item_id} 不可用或题库版本与实验快照不符")
+        targets[item.item_id] = row["gold_answer"]
+    return targets
 
 
 def load_items(dsn: str, item_ids: list[int]) -> list[Item]:
