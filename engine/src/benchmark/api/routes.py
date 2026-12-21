@@ -5,16 +5,16 @@ from fastapi import APIRouter, Depends, Path, Request
 
 from ..experiments.review import ReviewResult
 from ..experiments.service import ExperimentService
-from ..experiments.state import ExperimentError, Manifest
+from ..experiments.state import RUN_ID_PATTERN, ExperimentError, Manifest
 from .schemas import (
     ExperimentTrace,
     ItemTrace,
+    ParticipantRequest,
     PreparedExperiment,
     PreparedItem,
     Result,
     ReviewRequest,
     StartedExperiment,
-    StartRequest,
 )
 from .streaming import TaskStream
 
@@ -30,7 +30,7 @@ async def check_origin(request: Request):
 
 
 API_PREFIX = "/engine/api/v1"
-RunId = Annotated[str, Path(pattern="^[0-9a-f]{32}$")]
+RunId = Annotated[str, Path(pattern=RUN_ID_PATTERN)]
 
 
 def experiment_router(
@@ -47,12 +47,12 @@ def experiment_router(
     @router.post(
         "/prepare", summary="实验准备", response_model=Result[PreparedExperiment[prepared_item]]
     )
-    async def prepare():
-        """按配置准备题组，检查并预加载本机 Ollama 模型。就绪后需调用 start 登记被试。"""
-        return {"data": await engine.prepare()}
+    async def prepare(body: ParticipantRequest):
+        """绑定被试，准备题组并预加载本机 Ollama 模型。就绪后调用 start 开始实验。"""
+        return {"data": await engine.prepare(body.participant_id)}
 
-    @router.post("/{runId}/start", summary="登记被试并开始实验")
-    async def start(runId: RunId, body: StartRequest) -> Result[StartedExperiment]:
+    @router.post("/{runId}/start", summary="核对被试并开始实验")
+    async def start(runId: RunId, body: ParticipantRequest) -> Result[StartedExperiment]:
         participant_id = await engine.start(runId, body.participant_id)
         return Result(data=StartedExperiment(run_id=runId, participant_id=participant_id))
 

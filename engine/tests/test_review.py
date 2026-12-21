@@ -84,7 +84,7 @@ def review(tmp_path, monkeypatch):
         "runtime": {"timeoutSeconds": 60},
         "review": {"model": "extractor"},
     }
-    run = store.create(config, {}, {}, items)
+    run = store.create("sub-01", config, {}, {}, items)
     paths = {}
     for i, text in [(1, "I pick the first option."), (2, "It is not entailed.")]:
         task = store.load_task(run, i)
@@ -190,12 +190,12 @@ def test_missing_or_empty_content_never_uses_thinking(review):
 
 
 def test_legacy_run_uses_its_model_even_when_another_run_is_latest(review):
-    path = review.store.root / review.run.run_id / "config.json"
+    path = review.store.run_dir(review.run) / "config.json"
     config = json.loads(path.read_bytes())
     config.pop("review")
     config["model"]["name"] = "extractor"
     write_json(path, config)
-    later = review.store.create({}, {}, {}, [])
+    later = review.store.create("other", {}, {}, {}, [])
     review.store.finish(later)
     data = review.api.post(review.url, json={"items": RATINGS}).raise_for_status().json()["data"]
     assert data["runId"] == review.run.run_id and data["reviewedCount"] == 2
@@ -203,7 +203,7 @@ def test_legacy_run_uses_its_model_even_when_another_run_is_latest(review):
 
 
 def test_corrupt_snapshot_is_a_storage_error(review):
-    path = review.store.root / review.run.run_id / "items.json"
+    path = review.store.run_dir(review.run) / "items.json"
     path.write_bytes(b"broken")
     response = review.api.post(review.url, json={"items": RATINGS})
     assert response.status_code == 500 and not review.db.execute.called and not review.calls

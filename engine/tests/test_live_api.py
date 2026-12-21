@@ -98,7 +98,7 @@ async def run_live(path: Path, root: Path):
         httpx.AsyncClient(base_url=ollama.url, trust_env=False, timeout=10) as provider,
     ):
         before = (await provider.get("/api/ps")).raise_for_status().json()["models"]
-        prepared = await client.post(BASE + "/prepare")
+        prepared = await client.post(BASE + "/prepare", json={"participantId": "live-test"})
         assert prepared.is_success, prepared.text
         data = prepared.json()["data"]
         assert data["benchmark"] == "logiqa2"
@@ -113,7 +113,7 @@ async def run_live(path: Path, root: Path):
         prefix = f"{BASE}/{data['runId']}"
         started = await client.post(prefix + "/start", json={"participantId": "live-test"})
         started.raise_for_status()
-        print("Live trace:", root / "logiqa2" / data["runId"], flush=True)
+        print("Live trace:", root / "logiqa2" / "live-test" / data["runId"], flush=True)
         streamed = {}
         timings = {}
         for item_id in settings.experiment.item_ids:
@@ -158,7 +158,7 @@ async def run_live(path: Path, root: Path):
                 warnings.warn(
                     f"题目 {item['itemId']} 结束原因 {reason}，有正文 {has_content}", stacklevel=2
                 )
-        (root / "logiqa2" / data["runId"] / "client-timing.json").write_text(
+        (root / "logiqa2" / "live-test" / data["runId"] / "client-timing.json").write_text(
             json.dumps(timings, indent=2), encoding="utf-8"
         )
 

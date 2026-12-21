@@ -1,6 +1,6 @@
 # LogiQA2 实验 API
 
-服务运行在本机。前端按「实验准备 → 登记被试并开始 → 逐题执行与播放 → 结束实验」调用，结束后可查询轨迹或[复核结果](#结果复核)。准备阶段预加载本地模型，每道题只发起一次答题推理。HTTP 服务不运行 Inspect，也不执行工具。仅显式调用复核接口时才会额外请求模型提取答案。
+服务运行在本机。前端按「填写被试 ID → 实验准备 → 确认开始 → 逐题执行与播放 → 结束实验」调用，结束后可查询轨迹或[复核结果](#结果复核)。准备阶段预加载本地模型，每道题只发起一次答题推理。HTTP 服务不运行 Inspect，也不执行工具。仅显式调用复核接口时才会额外请求模型提取答案。
 
 ## 准备和启动
 
@@ -70,15 +70,17 @@ post_stream_wait_seconds = 2
 
 引擎前缀为 `/engine/api/v1`。每个基准独立注册 `/benchmarks/{benchmark}/experiments` 下的六个接口。目前仅支持小写 `logiqa2`，未注册的基准返回 404。题目字段 `datasetId` 区分基准内部的数据集，题组可以跨语言和数据划分。准备、结束和轨迹结果均包含 `benchmark`。
 
-以下路径均相对基址。开始和复核接口需要 JSON 请求体。普通 JSON 使用 `{code, message, data}`，成功时 HTTP 和 `code` 均为 200。`runId` 为 32 位小写十六进制字符串，时间戳统一使用 UTC。原始模型数据保留 Ollama 自己的字段名和单位。
+以下路径均相对基址。准备、开始和复核接口需要 JSON 请求体。普通 JSON 使用 `{code, message, data}`，成功时 HTTP 和 `code` 均为 200。`runId` 使用本机创建时间和 8 位随机小写十六进制后缀，格式为 `YYYYMMDD-HHmmss-xxxxxxxx`。清单的时间字段统一使用 UTC。原始模型数据保留 Ollama 自己的字段名和单位。
 
 ### 1. 实验准备 POST /engine/api/v1/benchmarks/logiqa2/experiments/prepare
+
+准备前填写匿名被试编号，提交 `{"participantId":"sub-01"}`。编号去除首尾空白后须为 1–64 位英文字母、数字、下划线或短横线，以字母或数字开头，不能使用 Windows 设备保留名。保留前导零和大小写，在 Windows 上请始终使用相同的大小写。无效请求返回 422。编号只用于本机归档，不写入题库或传给模型。
 
 先检查配置，再用一次 PostgreSQL 只读查询加载指定的 READY 题目。任一题不可用则整组失败。释放数据库连接后检查 Ollama、本地模型、digest 及思考档位。
 
 检查通过后向本机 Ollama 的 `/api/generate` 发送[空提示预加载请求](https://docs.ollama.com/faq#how-can-i-preload-a-model-into-ollama-to-get-faster-response-times)。请求只包含模型名和 `stream=false`。每次实验准备只预加载一次，不发送题目和模板，不生成答题轮次。模型驻留时间沿用 Ollama 的配置。若长时间未执行或模型被移出内存，首次执行仍可能需要加载。
 
-前端收到 `READY` 后显示被试 ID 输入框。预加载使用 `runtime.timeout_seconds` 作为超时上限，前端应为准备请求留出额外的检查时间。`model.preloadMs` 为服务端实测的预加载请求耗时，单位为毫秒，保存在模型快照中，不计入单题推理和播放时间。以下为单题示例。
+前端收到 `READY` 后锁定被试编号。预加载使用 `runtime.timeout_seconds` 作为超时上限，前端应为准备请求留出额外的检查时间。`model.preloadMs` 为服务端实测的预加载请求耗时，单位为毫秒，保存在模型快照中，不计入单题推理和播放时间。以下为单题示例。
 
 ```json
 {
@@ -86,7 +88,8 @@ post_stream_wait_seconds = 2
   "message": "success",
   "data": {
     "benchmark": "logiqa2",
-    "runId": "0123456789abcdef0123456789abcdef",
+    "runId": "20261216-180000-01234567",
+    "participantId": "sub-01",
     "status": "READY",
     "health": {"database":"UP","dataset":"READY","ollama":"UP","model":"AVAILABLE","preload":"READY"},
     "model": {"name":"qwen3.5:9b","digest":"sample-digest","preloadMs":10236.5},
@@ -104,13 +107,13 @@ post_stream_wait_seconds = 2
 
 ### 2. 开始实验 POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/start
 
-在准备返回的当前轮次上提交 `{"participantId":"sub-01"}`。编号必须是字符串，去除首尾空白后不能为空，保留大小写和前导零。无效请求返回 422。引擎将编号写入本轮 `manifest.json`，不写入题库，也不发送给模型。
+提交与准备时一致的 `{"participantId":"sub-01"}`。首次成功后在清单记录 `participantStartedAt`，重试不会覆盖该时间。
 
 ```json
 {
   "code": 200,
   "message": "success",
-  "data": {"runId": "0123456789abcdef0123456789abcdef", "participantId": "sub-01"}
+  "data": {"runId": "20261216-180000-01234567", "participantId": "sub-01"}
 }
 ```
 
@@ -118,7 +121,7 @@ post_stream_wait_seconds = 2
 
 ### 3. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/items/{itemId}/execute
 
-所有客户端都必须先完成本轮 `start`。未登记时直接执行返回 HTTP 409，不建立事件流，也不发起推理。题目执行后恢复为 `READY`，本轮剩余题目无需重复登记。
+所有客户端都必须先完成本轮 `start`。未开始时直接执行返回 HTTP 409，不建立事件流，也不发起推理。题目执行后恢复为 `READY`，本轮剩余题目无需重复开始。
 
 响应为 `text/event-stream`。前端使用 POST fetch 或现有 `streamSse`，将每条 `data:` 解析成单个 JSON 对象。数据采用 UTF-8，每个事件以空行结束。10 秒无业务数据时发送 `: heartbeat` 注释，忽略即可。处理 HTTP 错误后再开始读流。
 
@@ -188,7 +191,7 @@ try {
 
 ### 4. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/finish
 
-未开始的实验可直接结束。结束响应与最近轨迹的 `participantId` 在未登记或读取旧日志时为 `null`。`startedAt` 仍记录准备阶段创建清单的时间，`elapsedMs` 包含等待录入的时间。
+未开始的实验可直接结束，清单保留被试编号，`participantStartedAt` 为 `null`。`startedAt` 是准备阶段创建清单的时间，`elapsedMs` 包含等待开始的时间。
 
 结束时会取消运行中的题目并记为 FAILED，未执行题记为 SKIPPED。全部题目已尝试且结束时无在途推理则为 COMPLETED，否则为 STOPPED。重复结束返回相同结果。
 
@@ -196,8 +199,8 @@ try {
 {
   "code":200,"message":"success",
   "data":{
-    "benchmark":"logiqa2","runId":"0123456789abcdef0123456789abcdef","status":"COMPLETED",
-    "participantId":"sub-01",
+    "benchmark":"logiqa2","runId":"20261216-180000-01234567","status":"COMPLETED",
+    "participantId":"sub-01","participantStartedAt":"2026-12-16T10:00:00.500Z",
     "startedAt":"2026-12-16T10:00:00Z","finishedAt":"2026-12-16T10:00:20Z",
     "elapsedMs":20000,
     "summary":{"total":1,"pending":0,"running":0,"succeeded":1,"failed":0,"skipped":0}
@@ -213,8 +216,8 @@ try {
 {
   "code":200,"message":"success",
   "data":{
-    "benchmark":"logiqa2","runId":"0123456789abcdef0123456789abcdef","status":"COMPLETED",
-    "participantId":"sub-01",
+    "benchmark":"logiqa2","runId":"20261216-180000-01234567","status":"COMPLETED",
+    "participantId":"sub-01","participantStartedAt":"2026-12-16T10:00:00.500Z",
     "startedAt":"2026-12-16T10:00:00Z","finishedAt":"2026-12-16T10:00:20Z","elapsedMs":20000,
     "summary":{"total":1,"pending":0,"running":0,"succeeded":1,"failed":0,"skipped":0},
     "config":{
@@ -251,7 +254,11 @@ try {
 
 轨迹按配置顺序包含全部题目。未发起聊天请求的题目返回空 `rounds`。失败时检查题目和轮次的 `error`。`rawResponse.data` 是原始 NDJSON 字符串，遇到非法 UTF-8 则 `encoding` 为 `base64`，对整个字段解码即可还原原始字节。异常退出时部分聚合数据可能缺失，优先查看已落盘的原始流。
 
-目录为 `logs/experiments/logiqa2/<runId>/`，包含实验清单、配置、模板、模型、题组和 `items/<itemId>/task.json`。每轮在 `rounds/001/` 等子目录保留请求体、原始响应、聚合结果、展示块及计时信息。`logs/experiments/logiqa2/latest.json` 只指向本基准最近结束的实验。日志不自动清理。
+#### 实验日志
+
+实验目录为 `logs/experiments/logiqa2/<participantId>/<runId>/`。`manifest.json` 保存被试、状态、起止时间和统计。`config.json`、`model.json`、`templates.json`、`items.json` 各保存一份实验快照。`items/<itemId>/task.json` 保存单题状态。每轮在 `rounds/001/` 等子目录保留请求体、原始响应、聚合结果、展示块及计时信息。
+
+服务启动时按基准扫描被试目录下的清单，重建 `runId` 到目录的索引，收尾未结束实验，并修复基准目录下的 `latest.json`。该文件记录最近结束实验的 `benchmark`、`participantId` 和 `runId`。日志不自动清理。旧版单层目录不参与扫描。
 
 ### 结果复核
 
@@ -275,7 +282,7 @@ try {
   "code": 200,
   "message": "success",
   "data": {
-    "runId": "0123456789abcdef0123456789abcdef",
+    "runId": "20261216-180000-01234567",
     "reviewId": "abcdef0123456789abcdef0123456789",
     "reviewedCount": 2,
     "disagreements": [

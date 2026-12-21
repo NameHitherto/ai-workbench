@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from ..experiments.state import ItemSnapshot, Manifest, Record, TaskRecord
+from ..experiments.state import ItemSnapshot, Manifest, ParticipantId, Record, TaskRecord
 
 
 class Result[T](BaseModel):
@@ -11,8 +11,8 @@ class Result[T](BaseModel):
     data: T
 
 
-class StartRequest(BaseModel, extra="forbid", str_strip_whitespace=True):
-    participant_id: str = Field(alias="participantId", min_length=1, strict=True)
+class ParticipantRequest(BaseModel, extra="forbid"):
+    participant_id: ParticipantId = Field(alias="participantId")
 
 
 class StartedExperiment(Record):
@@ -56,6 +56,7 @@ class PreparedModel(Record):
 
 class PreparedExperiment[T: PreparedItem](Record):
     run_id: str
+    participant_id: str
     benchmark: str
     status: Literal["READY"]
     health: dict[str, str]

@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -149,7 +150,7 @@ def events(response):
 
 
 def prepare(client):
-    res = client.post(PREPARE)
+    res = client.post(PREPARE, json={"participantId": "sub-01"})
     assert res.status_code == 200, res.text
     return res.json()["data"]
 
@@ -162,35 +163,49 @@ def start(client, run_id):
     return prefix
 
 
-def test_start_requires_id_and_locks_it_per_run(env):
+def test_prepare_requires_safe_id_and_locks_it_per_run(env):
     with TestClient(env.app) as client:
-        run_id = prepare(client)["runId"]
-        prefix = f"{BASE}/{run_id}"
-        assert client.post(prefix + "/start").status_code == 422
+        assert client.post(PREPARE).status_code == 422
         for body in [
             {},
+            *[
+                {"participantId": bad}
+                for bad in ["../x", "a/b", "a\\b", "C:", "CON", "lPt1", "x.", "x" * 65]
+            ],
             {"participantId": None},
             {"participantId": 5},
             {"participantId": ""},
             {"participantId": " \t　"},
         ]:
-            response = client.post(prefix + "/start", json=body)
+            response = client.post(PREPARE, json=body)
             assert response.status_code == 422
             assert "participantId" in response.json()["message"]
+        assert not env.calls
+        data = client.post(PREPARE, json={"participantId": "  sub-01  "}).json()["data"]
+        assert data["participantId"] == "sub-01"
+        run_id = data["runId"]
+        prefix = f"{BASE}/{run_id}"
+        assert client.post(prefix + "/start").status_code == 422
+        assert client.post(prefix + "/start", json={"participantId": "sub-02"}).status_code == 409
         assert client.post(prefix + "/items/7/execute").status_code == 409
         assert not env.requests
+        assert re.fullmatch(r"[0-9]{8}-[0-9]{6}-[a-f0-9]{8}", run_id)
+        manifest = env.root / "logiqa2" / "sub-01" / run_id / "manifest.json"
+        assert json.loads(manifest.read_bytes())["participantStartedAt"] is None
         start(client, run_id)
+        started = json.loads(manifest.read_bytes())["participantStartedAt"]
+        assert started
         start(client, run_id)
+        assert json.loads(manifest.read_bytes())["participantStartedAt"] == started
         change = client.post(prefix + "/start", json={"participantId": "sub-02"})
         assert change.status_code == 409
-        manifest = env.root / "logiqa2" / run_id / "manifest.json"
         assert json.loads(manifest.read_bytes())["participantId"] == "sub-01"
         assert client.post(prefix + "/finish").json()["data"]["participantId"] == "sub-01"
         assert client.post(prefix + "/start", json={"participantId": "sub-01"}).status_code == 409
         start(client, prepare(client)["runId"])
 
 
-def test_start_storage_failure_keeps_run_unbound(env, monkeypatch):
+def test_start_storage_failure_keeps_run_unstarted(env, monkeypatch):
     def fail_save(self, run):
         raise OSError("write failed")
 
@@ -199,26 +214,24 @@ def test_start_storage_failure_keeps_run_unbound(env, monkeypatch):
         prefix = f"{BASE}/{run_id}"
         with monkeypatch.context() as patch:
             patch.setattr(ExperimentStore, "save_run", fail_save)
-            res = client.post(prefix + "/start", json={"participantId": "sub-02"})
+            res = client.post(prefix + "/start", json={"participantId": "sub-01"})
             assert res.status_code == 500
         assert client.post(prefix + "/items/7/execute").status_code == 409
         assert not env.requests
         start(client, run_id)
 
 
-def test_cancel_before_start_and_read_legacy_manifest(env):
+def test_cancel_before_start_keeps_participant_and_recovers(env):
     with TestClient(env.app) as client:
         run_id = prepare(client)["runId"]
         cancelled = client.post(f"{BASE}/{run_id}/finish").json()["data"]
-        assert cancelled["participantId"] is None
+        assert cancelled["participantId"] == "sub-01"
+        assert cancelled["participantStartedAt"] is None
         assert cancelled["status"] == "STOPPED"
-    manifest = env.root / "logiqa2" / run_id / "manifest.json"
-    del cancelled["participantId"]
-    manifest.write_text(json.dumps(cancelled), encoding="utf-8")
     with TestClient(env.app) as client:
         trace = client.get(BASE + "/latest/trace").json()["data"]
-        assert trace["participantId"] is None
-        assert "participantId" not in json.loads(manifest.read_bytes())
+        assert trace["participantId"] == "sub-01"
+        assert trace["participantStartedAt"] is None
 
 
 def test_lifecycle_trace_and_request_parity(env, tmp_path):
@@ -243,7 +256,10 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
         }
         assert not env.requests
         prefix = start(client, data["runId"])
-        assert client.post(PREPARE).json()["data"]["runId"] == data["runId"]
+        assert (
+            client.post(PREPARE, json={"participantId": "sub-01"}).json()["data"]["runId"]
+            == data["runId"]
+        )
         assert client.post(prefix + "/items/9/execute").status_code == 404
         env.config.write_text("invalid")
         stream = events(client.post(prefix + "/items/7/execute"))
@@ -273,7 +289,10 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
         assert finished["summary"]["skipped"] == 1
         assert client.post(prefix + "/finish").json()["data"] == finished
         assert client.post(prefix + "/items/4/execute").status_code == 409
-        assert client.post(PREPARE).json()["data"]["stage"] == "config"
+        assert (
+            client.post(PREPARE, json={"participantId": "sub-01"}).json()["data"]["stage"]
+            == "config"
+        )
         calls = env.calls.copy()
         trace = client.get(BASE + "/latest/trace").json()["data"]
         assert calls == env.calls
@@ -286,7 +305,7 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
             "tokensPerSecond": 20,
             "postStreamWaitSeconds": 2,
         }
-        legacy_cfg = env.root / "logiqa2" / data["runId"] / "config.json"
+        legacy_cfg = env.root / "logiqa2" / "sub-01" / data["runId"] / "config.json"
         saved_cfg = json.loads(legacy_cfg.read_bytes())
         saved_cfg["playback"] = {"questionSeconds": 10, "blockSeconds": 5}
         legacy_cfg.write_text(json.dumps(saved_cfg), encoding="utf-8")
@@ -391,7 +410,7 @@ def test_review_uses_finished_run_and_keeps_original_trace(env, monkeypatch):
             for item_id, gold, correct in [(7, "B", True), (4, "A", False)]
         ]
         assert len(env.requests) == 4 and env.calls.count("targets") == 1
-        folder = env.root / "logiqa2" / run["runId"] / "reviews" / data["reviewId"]
+        folder = env.root / "logiqa2" / "sub-01" / run["runId"] / "reviews" / data["reviewId"]
         assert json.loads((folder / "result.json").read_bytes()) == data
         assert (folder / "7/request.json").read_bytes() == env.requests[2]
         assert (folder / "7/response.ndjson").read_bytes() == FIRST + env.tail
@@ -413,7 +432,7 @@ def test_review_uses_finished_run_and_keeps_original_trace(env, monkeypatch):
 
 def test_experiment_store_and_recovery_are_scoped_to_the_benchmark(env):
     other = ExperimentStore(env.root, "unregistered")
-    foreign = other.create({"playback": {}}, {}, {}, [])
+    foreign = other.create("other", {"playback": {}}, {}, {}, [])
     with TestClient(env.app) as client:
         assert client.get(BASE + "/latest/trace").status_code == 404
         assert client.post(f"{BASE}/{foreign.run_id}/finish").status_code == 404
@@ -425,7 +444,7 @@ def test_experiment_store_and_recovery_are_scoped_to_the_benchmark(env):
         assert client.get(BASE + "/latest/trace").json()["data"]["runId"] == run_id
         assert not (env.root / "latest.json").exists()
         pointer = json.loads((env.root / "logiqa2/latest.json").read_bytes())
-        assert pointer == {"benchmark": "logiqa2", "runId": run_id}
+        assert pointer == {"benchmark": "logiqa2", "participantId": "sub-01", "runId": run_id}
 
 
 def test_default_configuration_belongs_to_logiqa2(env):
@@ -455,7 +474,7 @@ def test_failures_stop_preparation_and_do_not_expose_credentials(env, stage, mon
     if stage == "model":
         env.model = "other"
     with TestClient(env.app) as client:
-        response = client.post(PREPARE)
+        response = client.post(PREPARE, json={"participantId": "sub-01"})
         assert response.status_code in (422, 503)
         assert response.json()["data"]["stage"] == stage
         assert "secret" not in response.text
@@ -482,7 +501,7 @@ def test_preload_failure_does_not_publish_an_experiment(env, response):
         previous = prepare(client)["runId"]
         client.post(f"{BASE}/{previous}/finish").raise_for_status()
         env.preload = response
-        failed = client.post(PREPARE)
+        failed = client.post(PREPARE, json={"participantId": "sub-01"})
         assert failed.status_code == 503
         data = failed.json()["data"]
         assert data["stage"] == "preload"
@@ -494,8 +513,8 @@ def test_preload_failure_does_not_publish_an_experiment(env, response):
             "preload": "FAILED",
         }
         assert not env.requests and env.app.state.services["logiqa2"].active is None
-        assert list((env.root / "logiqa2").glob("*/manifest.json")) == [
-            env.root / "logiqa2" / previous / "manifest.json"
+        assert list((env.root / "logiqa2").glob("*/*/manifest.json")) == [
+            env.root / "logiqa2" / "sub-01" / previous / "manifest.json"
         ]
         assert client.get(BASE + "/latest/trace").json()["data"]["runId"] == previous
         env.preload = httpx.Response(200, json={"model": "mock", "done": True, "response": ""})
@@ -508,7 +527,7 @@ def test_preload_timeout(env, monkeypatch):
 
     monkeypatch.setattr(Ollama, "preload", timeout)
     with TestClient(env.app) as client:
-        response = client.post(PREPARE)
+        response = client.post(PREPARE, json={"participantId": "sub-01"})
         assert response.status_code == 503
         assert "超时" in response.json()["message"]
         assert response.json()["data"]["stage"] == "preload"
@@ -527,11 +546,11 @@ def test_ready_waits_for_one_preload(env, monkeypatch):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=env.app), base_url="http://test"
         ) as client:
-            preparing = asyncio.create_task(client.post(PREPARE))
+            preparing = asyncio.create_task(client.post(PREPARE, json={"participantId": "sub-01"}))
             await asyncio.wait_for(entered.wait(), timeout=3)
             assert not preparing.done() and not env.root.exists()
             assert env.app.state.services["logiqa2"].active is None
-            assert (await client.post(PREPARE)).status_code == 409
+            assert (await client.post(PREPARE, json={"participantId": "sub-01"})).status_code == 409
             release.set()
             result = await preparing
             assert result.json()["data"]["status"] == "READY"
@@ -567,17 +586,19 @@ def test_failed_response_preserves_bytes_without_flushing_tail(env, mode):
 
 def test_cors_and_validation(env):
     with TestClient(env.app) as client:
-        res = client.post(PREPARE, headers={"Origin": "https://example.org"})
+        res = client.post(
+            PREPARE, json={"participantId": "sub-01"}, headers={"Origin": "https://example.org"}
+        )
         assert res.status_code == 403 and not env.calls
         origin = "http://localhost:5173"
-        res = client.post(PREPARE, headers={"Origin": origin})
+        res = client.post(PREPARE, json={"participantId": "sub-01"}, headers={"Origin": origin})
         assert res.headers["access-control-allow-origin"] == origin
         assert client.post(BASE + "/invalid/finish").status_code == 422
 
 
 def test_startup_recovers_abandoned_run(env):
     service = env.app.state.services["logiqa2"]
-    data = asyncio.run(service.prepare())
+    data = asyncio.run(service.prepare("sub-01"))
     asyncio.run(service.start(data["runId"], "sub-01"))
     run = service.active.run
     task = service.store.load_task(run, 7)
@@ -613,7 +634,7 @@ def test_live_stream_stops_upstream_and_never_replays(env, action, bounded):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            run = (await client.post(PREPARE)).json()["data"]
+            run = (await client.post(PREPARE, json={"participantId": "sub-01"})).json()["data"]
             prefix = BASE + "/" + run["runId"]
             (
                 await client.post(prefix + "/start", json={"participantId": "sub-01"})
@@ -706,7 +727,7 @@ def test_heartbeat_is_a_comment_and_does_not_end_stream():
 def test_immediate_finish_before_worker_start(env):
     async def check():
         service = env.app.state.services["logiqa2"]
-        run_id = (await service.prepare())["runId"]
+        run_id = (await service.prepare("sub-01"))["runId"]
         await service.start(run_id, "sub-01")
         execution = service.execute(run_id, 7)
         finished = await service.finish(run_id)
@@ -769,7 +790,7 @@ def test_invalid_bounded_limits_fail_before_database_or_model_access(env):
     with env.path.open("a") as file:
         file.write('[response]\nstrategy="bounded_paragraph"\nmin_chars=30\nmax_chars=58\n')
     with TestClient(env.app) as client:
-        res = client.post(PREPARE)
+        res = client.post(PREPARE, json={"participantId": "sub-01"})
         assert res.status_code == 422
         assert res.json()["data"]["stage"] == "config"
         assert not env.calls
@@ -795,6 +816,6 @@ def test_custom_and_invalid_streaming_playback_settings(env):
 
         for invalid_field in ("tokens_per_second=0", "post_stream_wait_seconds=-1"):
             env.path.write_text(base_toml + f"[playback]\n{invalid_field}\n")
-            res = client.post(PREPARE)
+            res = client.post(PREPARE, json={"participantId": "sub-01"})
             assert res.status_code == 422
             assert res.json()["data"]["stage"] == "config"

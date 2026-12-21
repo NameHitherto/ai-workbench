@@ -61,8 +61,8 @@ def create_app(config: Path | None, client: Ollama, dsn: str | None, root: Path)
     async def invalid_request(request: Request, exc: RequestValidationError):
         message = "实验 ID 或题目 ID 格式错误"
         if any(error["loc"][0] == "body" for error in exc.errors()):
-            if request.url.path.endswith("/start"):
-                message = "请提交非空字符串 participantId（被试 ID）"
+            if request.url.path.endswith(("/prepare", "/start")):
+                message = "participantId 须为 1–64 位字母、数字、下划线或短横线，以英文字母或数字开头，不能使用系统保留名称"
             else:
                 message = "请提交非空 items 列表，每项包含不重复的正整数 itemId 和布尔值 participantCorrect"
         return JSONResponse({"code": 422, "message": message, "data": None}, status_code=422)

@@ -8,7 +8,7 @@ from uuid import uuid4
 from pydantic.alias_generators import to_camel
 
 from ..tracing.recorder import write_json
-from .state import ExperimentError, ItemSnapshot, Manifest, TaskRecord, now
+from .state import RUN_ID_PATTERN, ExperimentError, ItemSnapshot, Manifest, TaskRecord, now
 
 
 def read_json(path: Path):
@@ -65,12 +65,42 @@ class ExperimentStore:
     def __init__(self, root: Path, benchmark: str):
         self.benchmark = benchmark
         self.root = root / benchmark
+        self._directories: dict[str, Path] = {}
+
+    def run_dir(self, run: Manifest) -> Path:
+        return self.root / run.participant_id / run.run_id
 
     def create(
-        self, config: dict, model: dict, templates: dict, items: Sequence[ItemSnapshot]
+        self,
+        participant_id: str,
+        config: dict,
+        model: dict,
+        templates: dict,
+        items: Sequence[ItemSnapshot],
     ) -> Manifest:
-        run = Manifest(benchmark=self.benchmark, run_id=uuid4().hex)
-        directory = self.root / run.run_id
+        created = now()
+        stamp = created.astimezone().strftime("%Y%m%d-%H%M%S")
+        while True:
+            run_id = f"{stamp}-{uuid4().hex[:8]}"
+            if run_id in self._directories:
+                continue
+            run = Manifest(
+                benchmark=self.benchmark,
+                participant_id=participant_id,
+                run_id=run_id,
+                started_at=created,
+            )
+            directory = self.run_dir(run)
+            parent = directory.parent
+            if parent.is_symlink() or parent.is_junction():
+                raise ExperimentError(422, "被试目录不能是链接")
+            if parent.exists() and parent.resolve().name != run.participant_id:
+                raise ExperimentError(422, "请核对被试 ID 大小写")
+            try:
+                directory.mkdir(parents=True)
+                break
+            except FileExistsError:
+                continue
         write_json(directory / "config.json", config)
         write_json(directory / "model.json", model)
         write_json(directory / "templates.json", templates)
@@ -79,13 +109,14 @@ class ExperimentStore:
             self.save_task(run, TaskRecord(item_id=item.item_id))
         # Publish the manifest only after all snapshots are durable.
         self.save_run(run)
+        self._directories[run_id] = directory
         return run
 
     def save_run(self, run: Manifest):
-        write_json(self.root / run.run_id / "manifest.json", run.data())
+        write_json(self.run_dir(run) / "manifest.json", run.data())
 
     def item_dir(self, run: Manifest, item_id: int) -> Path:
-        return self.root / run.run_id / "items" / str(item_id)
+        return self.run_dir(run) / "items" / str(item_id)
 
     def save_task(self, run: Manifest, task: TaskRecord):
         write_json(self.item_dir(run, task.item_id) / "task.json", task.data())
@@ -94,7 +125,7 @@ class ExperimentStore:
         return TaskRecord.model_validate(read_json(self.item_dir(run, item_id) / "task.json"))
 
     def review_group(self, run: Manifest, rated: set[int]) -> tuple[dict, list[dict], list[int]]:
-        directory = self.root / run.run_id
+        directory = self.run_dir(run)
         config = read_json(directory / "config.json")
         snapshots = read_json(directory / "items.json")
         if [item["itemId"] for item in snapshots] != config["experiment"]["itemIds"]:
@@ -138,13 +169,17 @@ class ExperimentStore:
         return response["content"]
 
     def finished(self, run_id: str) -> Manifest:
-        if not re.fullmatch("[0-9a-f]{32}", run_id):
+        if run_id not in self._directories:
             raise ExperimentError(404, "实验不存在")
-        file = self.root / run_id / "manifest.json"
+        file = self._directories[run_id] / "manifest.json"
         if not file.is_file():
             raise ExperimentError(404, "实验不存在")
         run = Manifest.model_validate(read_json(file))
-        if run.benchmark != self.benchmark or run.run_id != run_id:
+        if (
+            run.benchmark != self.benchmark
+            or run.run_id != run_id
+            or run.participant_id != file.parent.parent.name
+        ):
             raise ExperimentError(404, "实验不属于当前基准")
         if not run.finished_at:
             raise ExperimentError(409, "实验尚未结束")
@@ -152,7 +187,7 @@ class ExperimentStore:
 
     def finish(self, run: Manifest, *, interrupted: bool = False, cancelled: bool = False):
         tasks = []
-        for item in read_json(self.root / run.run_id / "items.json"):
+        for item in read_json(self.run_dir(run) / "items.json"):
             task = self.load_task(run, item["itemId"])
             if task.status == "RUNNING":
                 task.complete("服务中断" if interrupted else "实验提前结束")
@@ -167,15 +202,33 @@ class ExperimentStore:
         self._index(run)
 
     def _index(self, run: Manifest):
-        write_json(self.root / "latest.json", {"benchmark": self.benchmark, "runId": run.run_id})
+        write_json(
+            self.root / "latest.json",
+            {"benchmark": self.benchmark, "participantId": run.participant_id, "runId": run.run_id},
+        )
 
     def recover(self):
         """Also repair a crash between writing a closed manifest and the latest index."""
         latest = None
-        for file in self.root.glob("*/manifest.json"):
-            run = Manifest.model_validate(read_json(file))
-            if run.benchmark != self.benchmark or run.run_id != file.parent.name:
+        self._directories.clear()
+        for file in self.root.glob("*/*/manifest.json"):
+            if any(
+                path.is_symlink() or path.is_junction()
+                for path in (file.parent, file.parent.parent)
+            ):
                 continue
+            if not re.fullmatch(RUN_ID_PATTERN, file.parent.name):
+                continue
+            run = Manifest.model_validate(read_json(file))
+            if (
+                run.benchmark != self.benchmark
+                or run.run_id != file.parent.name
+                or run.participant_id != file.parent.parent.name
+            ):
+                continue
+            if run.run_id in self._directories:
+                raise ValueError(f"重复的实验 ID: {run.run_id}")
+            self._directories[run.run_id] = file.parent
             if not run.finished_at:
                 self.finish(run, interrupted=True)
             if latest is None or run.finished_at > latest.finished_at:
@@ -191,7 +244,9 @@ class ExperimentStore:
         if pointer.get("benchmark") != self.benchmark:
             raise ExperimentError(404, "没有已结束的实验")
         run = self.finished(pointer["runId"])
-        directory = self.root / run.run_id
+        if pointer.get("participantId") != run.participant_id:
+            raise ExperimentError(404, "最近实验的被试 ID 不一致")
+        directory = self.run_dir(run)
         config = read_json(directory / "config.json")
         items = read_json(directory / "items.json")
         for item in items:

@@ -85,7 +85,7 @@ async def review_run(
         disagreements=[],
         unresolved=[Unresolved(item_id=i, reason="TASK_FAILED") for i in failed],
     )
-    directory = store.root / run_id / "reviews" / result.review_id
+    directory = store.run_dir(run) / "reviews" / result.review_id
     write_json(directory / "ratings.json", ratings)
     extractor = None
     for item in items:

@@ -12,7 +12,7 @@ from ..models.ollama.client import Ollama
 from .config import ExperimentSettings
 from .execution import Execution
 from .review import ReviewResult, review_run
-from .state import ExperimentError, Manifest
+from .state import ExperimentError, Manifest, now
 from .storage import ExperimentStore, camel_keys
 
 
@@ -49,15 +49,15 @@ class ExperimentService:
                 self.store, self.adapter, self.client, self.dsn, run_id, ratings
             )
 
-    async def prepare(self) -> dict:
+    async def prepare(self, participant_id: str) -> dict:
         if self.transition.locked():
             raise ExperimentError(409, "正在准备或结束实验")
         async with self.transition:
             if self.active:
                 raise ExperimentError(409, "请先结束当前实验", runId=self.active.run.run_id)
-            return await self._prepare()
+            return await self._prepare(participant_id)
 
-    async def _prepare(self) -> dict:
+    async def _prepare(self, participant_id: str) -> dict:
         health = {}
         try:
             settings, inference = ExperimentSettings.load(self.path)
@@ -117,7 +117,7 @@ class ExperimentService:
             for name, data in (settings.model_dump() | inference.model_dump()).items()
         }
         try:
-            run = self.store.create(config, model, group.templates, group.snapshots)
+            run = self.store.create(participant_id, config, model, group.templates, group.snapshots)
         except OSError as exc:
             raise ExperimentError(500, "无法保存实验快照", stage="storage", health=health) from exc
         self.active = ActiveExperiment(
@@ -129,6 +129,7 @@ class ExperimentService:
         )
         return {
             "runId": run.run_id,
+            "participantId": run.participant_id,
             "benchmark": run.benchmark,
             "status": run.status,
             "health": health,
@@ -148,14 +149,14 @@ class ExperimentService:
         async with self.transition:
             active = self._require_active(run_id)
             current = active.run.participant_id
-            if current is not None:
-                if current != participant_id:
-                    raise ExperimentError(409, "实验已开始，不能修改被试 ID")
+            if current != participant_id:
+                raise ExperimentError(409, "被试 ID 与准备实验时不一致")
+            if active.run.participant_started_at is not None:
                 return current
             if active.run.status != "READY":
                 raise ExperimentError(409, "实验尚未就绪")
             # 写入失败时，内存中的原清单仍然禁止执行题目。
-            started = active.run.model_copy(update={"participant_id": participant_id})
+            started = active.run.model_copy(update={"participant_started_at": now()})
             self.store.save_run(started)
             active.run = started
             return participant_id
@@ -164,8 +165,8 @@ class ExperimentService:
         if self.transition.locked():
             raise ExperimentError(409, "实验状态正在切换")
         active = self._require_active(run_id)
-        if not active.run.participant_id:
-            raise ExperimentError(409, "请先登记被试 ID 并开始实验")
+        if active.run.participant_started_at is None:
+            raise ExperimentError(409, "请先开始实验")
         if active.run.status != "READY":
             raise ExperimentError(409, "已有题目正在执行")
         if item_id not in active.item_ids:

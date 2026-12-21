@@ -1,11 +1,30 @@
+import re
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
 type RunStatus = Literal["READY", "RUNNING", "COMPLETED", "STOPPED", "INTERRUPTED"]
 type TaskStatus = Literal["PENDING", "RUNNING", "SUCCEEDED", "FAILED", "SKIPPED"]
+
+
+RUN_ID_PATTERN = r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$"
+
+
+def validate_device_name(value: str) -> str:
+    if re.fullmatch(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", value, re.IGNORECASE):
+        raise ValueError("被试 ID 不能使用系统保留名称")
+    return value
+
+
+ParticipantId = Annotated[
+    str,
+    StringConstraints(
+        strict=True, strip_whitespace=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    ),
+    AfterValidator(validate_device_name),
+]
 
 
 def now() -> datetime:
@@ -45,7 +64,8 @@ class TaskRecord(Record):
 class Manifest(Record):
     benchmark: str
     run_id: str
-    participant_id: str | None = None
+    participant_id: ParticipantId
+    participant_started_at: datetime | None = None
     status: RunStatus = "READY"
     started_at: datetime = Field(default_factory=now)
     finished_at: datetime | None = None
