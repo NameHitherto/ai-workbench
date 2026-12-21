@@ -28,8 +28,13 @@ class Playback(Settings):
     post_stream_wait_seconds: float = Field(default=2, gt=0)
 
 
+class ReviewSettings(Settings):
+    model: str | None = Field(default=None, min_length=1)
+
+
 class ExperimentSettings(Settings):
     experiment: Group
+    review: ReviewSettings = ReviewSettings()
     response: ResponseSettings = ResponseSettings()
     playback: Playback = Playback()
 

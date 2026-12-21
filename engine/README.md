@@ -1,12 +1,14 @@
 # Benchmark 实验引擎
 
-这是独立的 Python 项目。CLI 支持单题推理和 Inspect AI 评分，HTTP 服务支持题组实验、按题执行、段落级 SSE 和历史轨迹查询。两者共用 LangGraph 和本机 Ollama 原生客户端，无需构建或启动面试平台。
+这是独立的 Python 项目。CLI 支持单题推理和 Inspect AI 评分，HTTP 服务支持题组实验、按题执行、段落级 SSE、历史轨迹查询和结果复核。两者共用 LangGraph 和本机 Ollama 原生客户端，无需构建或启动面试平台。
 
 ## 启动实验 API
 
 按下文准备环境和题库，修改 [LogiQA2 实验配置](configs/logiqa2/experiment.toml) 中的示例题目 ID，在 [direct.toml](configs/direct.toml) 中填写本地模型名。运行 `uv run benchmark serve`，打开 [Swagger UI](http://127.0.0.1:8001/docs)。详见[前端接入与 API 文档](docs/api.md)。
 
 服务以 `/engine/api/v1/benchmarks/{benchmark}/experiments` 为实验入口，目前仅注册 `logiqa2`。默认读取 `configs/logiqa2/experiment.toml`，可用 `--config` 指定另一份 LogiQA2 配置。前端通过 Vite 或 Nginx 同源代理访问，配置和启动方式见[同源代理](docs/api.md#前端同源代理)。
+
+结束实验后可调用[结果复核接口](docs/api.md#结果复核)，提交每道成功执行的题目 ID 和被试对模型正误的判断。引擎会另起本机 Ollama 对话提取回答中的选项，按标准答案判分，返回异议和无法判定的题目。原始答题提示词、播放过程和 CLI 的 Inspect 评分均不受影响。
 
 ## 模型输出分块
 
@@ -32,6 +34,7 @@
 | 运行单题推理 | PostgreSQL 和本机 Ollama |
 | API 实验准备（含模型预加载） | PostgreSQL 和本机 Ollama |
 | API 执行已准备的题目 | 本机 Ollama |
+| API 复核被试评价 | PostgreSQL 和本机 Ollama |
 | API 读取历史轨迹 | 无 |
 
 ## 题库契约
@@ -41,7 +44,7 @@ AI Workbench 平台负责导入和维护题库。默认数据库名为 `ai_workb
 - `--item-id` 对应 `public.benchmark_item.id`。通过 `dataset_id` 关联 `public.benchmark_dataset.id`。
 - 数据集须满足 `benchmark_code = 'LOGIQA2'`、`status = 'READY'` 且 `content_sha256 IS NOT NULL`。
 - 下方授权示例列出了查询所需的全部字段。标准答案 `gold_answer` 用于评分，不进入模型请求。
-- API 只读批量选题，单独为 API 授权时可省略 `gold_answer` 列。引擎将本基准的实验快照、轨迹和最近实验索引保存在 `logs/experiments/logiqa2/`，不会写入题库。
+- API 准备题组时不读取标准答案。复核和 CLI 单题评分需要 `gold_answer` 列的只读权限。引擎将本基准的实验快照、轨迹、复核记录和最近实验索引保存在 `logs/experiments/logiqa2/`，不会写入题库。
 
 ## 启动复盘页面
 

@@ -11,6 +11,7 @@ from ..adapters.base import BenchmarkAdapter, PreparedGroup
 from ..models.ollama.client import Ollama
 from .config import ExperimentSettings
 from .execution import Execution
+from .review import ReviewResult, review_run
 from .state import ExperimentError, Manifest
 from .storage import ExperimentStore, camel_keys
 
@@ -38,6 +39,15 @@ class ExperimentService:
         self.store = ExperimentStore(root, adapter.slug)
         self.active: ActiveExperiment | None = None
         self.transition = asyncio.Lock()
+        self.review_lock = asyncio.Lock()
+
+    async def review(self, run_id: str, ratings: dict[int, bool]) -> ReviewResult:
+        if self.review_lock.locked():
+            raise ExperimentError(409, "正在复核实验，请稍后再试")
+        async with self.review_lock:
+            return await review_run(
+                self.store, self.adapter, self.client, self.dsn, run_id, ratings
+            )
 
     async def prepare(self) -> dict:
         if self.transition.locked():

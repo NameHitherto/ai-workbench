@@ -158,7 +158,7 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
     config = Experiment.load(env.config)
     with TestClient(env.app) as client:
         paths = client.get("/openapi.json").json()["paths"]
-        assert len(paths) == 4 and BASE not in paths
+        assert len(paths) == 5 and BASE not in paths
         assert paths[PREPARE]["post"]["summary"] == "实验准备"
         assert client.get(BASE + "/latest/trace").status_code == 404
         data = prepare(client)
@@ -258,6 +258,7 @@ def test_only_registered_paths_are_routable(env):
             PREPARE,
             BASE + "/{runId}/items/{itemId}/execute",
             BASE + "/{runId}/finish",
+            BASE + "/{runId}/review",
             BASE + "/latest/trace",
         }
         assert set(env.app.state.services) == {"logiqa2"}
@@ -269,6 +270,76 @@ def test_only_registered_paths_are_routable(env):
             assert client.post(prefix + "/prepare").status_code == 404
             assert client.get(prefix + "/latest/trace").status_code == 404
         assert not env.calls and not env.root.exists()
+
+
+def test_review_uses_finished_run_and_keeps_original_trace(env, monkeypatch):
+    def targets(dsn, snapshots):
+        assert [item.item_id for item in snapshots] == [7, 4]
+        env.calls.append("targets")
+        return {7: "B", 4: "A"}
+
+    monkeypatch.setattr("benchmark.adapters.logiqa2.adapter.load_targets", targets)
+    env.tail = chunk(content="综合来看，") + LAST
+    with TestClient(env.app) as client:
+        run = prepare(client)
+        prefix = BASE + "/" + run["runId"]
+        for item_id in [7, 4]:
+            client.post(f"{prefix}/items/{item_id}/execute").raise_for_status()
+        ratings = {
+            "items": [
+                {"itemId": 4, "participantCorrect": True},
+                {"itemId": 7, "participantCorrect": False},
+            ]
+        }
+        assert client.post(prefix + "/review", json=ratings).status_code == 409
+        client.post(prefix + "/finish").raise_for_status()
+        trace = client.get(BASE + "/latest/trace").json()
+        assert "targets" not in env.calls
+
+    # Restart and change the current config. Review must use the frozen run.
+    env.path.write_text("invalid")
+    app = create_app(env.path, Ollama(URL), "test", env.root)
+    last = json.loads(LAST)
+    last["message"]["content"] = '"B"}'
+    env.tail = chunk(content='{"answer":') + json.dumps(last).encode()
+    with TestClient(app) as client:
+        res = client.post(prefix + "/review", json=ratings)
+        assert res.status_code == 200, res.text
+        data = res.json()["data"]
+        assert data["runId"] == run["runId"]
+        assert data["reviewedCount"] == 2 and not data["unresolved"]
+        assert data["disagreements"] == [
+            {
+                "itemId": item_id,
+                "context": None,
+                "question": "选哪个？",
+                "options": ["甲", "乙"],
+                "goldAnswer": gold,
+                "modelAnswer": "B",
+                "modelCorrect": correct,
+                "participantCorrect": not correct,
+            }
+            for item_id, gold, correct in [(7, "B", True), (4, "A", False)]
+        ]
+        assert len(env.requests) == 4 and env.calls.count("targets") == 1
+        folder = env.root / "logiqa2" / run["runId"] / "reviews" / data["reviewId"]
+        assert json.loads((folder / "result.json").read_bytes()) == data
+        assert (folder / "7/request.json").read_bytes() == env.requests[2]
+        assert (folder / "7/response.ndjson").read_bytes() == FIRST + env.tail
+        for raw in env.requests[2:]:
+            request = json.loads(raw)
+            assert request["format"]["properties"]["answer"]["enum"] == ["A", "B", "UNKNOWN"]
+            assert [m["role"] for m in request["messages"]] == ["system", "user"]
+            assert json.loads(request["messages"][1]["content"]) == {
+                "options": {"A": "甲", "B": "乙"},
+                "response": "综合来看，答案：B",
+            }
+        for item in ratings["items"]:
+            item["participantCorrect"] = not item["participantCorrect"]
+        second = client.post(prefix + "/review", json=ratings).json()["data"]
+        assert second["reviewId"] != data["reviewId"]
+        assert second["reviewedCount"] == 2 and second["disagreements"] == []
+        assert client.get(BASE + "/latest/trace").json() == trace
 
 
 def test_experiment_store_and_recovery_are_scoped_to_the_benchmark(env):

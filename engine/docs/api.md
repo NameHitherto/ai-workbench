@@ -1,6 +1,6 @@
 # LogiQA2 实验 API
 
-服务运行在本机。前端按「实验准备 → 执行一道题并播放 → 继续下一题 → 结束实验 → 查询轨迹」调用。准备阶段预加载本地模型，每道题只发起一次推理。HTTP 实验不运行 Inspect，不判分，也不执行工具。
+服务运行在本机。前端按「实验准备 → 执行一道题并播放 → 继续下一题 → 结束实验」调用，结束后可查询轨迹或[复核结果](#结果复核)。准备阶段预加载本地模型，每道题只发起一次答题推理。HTTP 服务不运行 Inspect，也不执行工具。仅显式调用复核接口时才会额外请求模型提取答案。
 
 ## 准备和启动
 
@@ -36,6 +36,9 @@ name = "logiqa2-direct"
 inference_config = "../direct.toml"
 item_ids = [101, 102, 103]
 
+[review]
+# model = "qwen3.5:9b"
+
 [response]
 channels = ["thinking", "content", "tool_calls"]
 mode = "incremental"
@@ -53,7 +56,8 @@ post_stream_wait_seconds = 2
 ```
 
 - `inference_config` 相对实验 TOML 所在目录解析。`item_ids` 使用 `benchmark_item.id`，必须为非空、互不重复的正整数列表。顺序决定题组顺序。每次准备实验时重新加载配置，准备完成后使用冻结的题组、提示词及推理参数。
-- `channels` 只控制展示块。`round_completed` 和原始轨迹仍包含所有通道。`thinking` 是 Ollama 明确返回的字段，缺失时不会从正文推断。默认提示词要求正文只给答案，因此未开启思考时可能仅产生一个答案块。
+- `review.model` 可指定独立的本机提取模型，省略时使用实验快照里的答题模型名。旧实验没有 `review` 配置时也使用该默认值。复核时检查本机模型并记录实际 digest，模型支持关闭思考时发送 `think=false`。
+- `channels` 只控制展示块。`round_completed` 和原始轨迹仍包含所有通道。`thinking` 是 Ollama 明确返回的字段，缺失时不会从正文推断。默认提示词未指定回答格式。
 - `incremental` 在边界确定后立即发块。`after_completion` 在整轮成功后统一切分并连续发出。两者都按原始流记录 Ollama 响应，复用相同段落规则。
 - 两种策略都按空行识别段落，兼容 LF、CRLF 和仅含空格或制表符的空行。保留段内单换行，去除段首尾空白。切换通道或成功结束时发送剩余非空文本，失败和取消时不补发缓冲内容。
 - 示例配置启用 [`bounded_paragraph`](response-segmentation.md)。`min_chars` 和 `max_chars` 同时省略时取 30 和 160，自定义时必须成对提供正整数，满足 `max_chars >= 2 * min_chars - 1`。不符合要求时，准备接口返回 422，`data.stage` 为 `config`。
@@ -64,9 +68,9 @@ post_stream_wait_seconds = 2
 
 ## HTTP 契约
 
-引擎前缀为 `/engine/api/v1`。每个基准独立注册 `/benchmarks/{benchmark}/experiments` 下的四个接口。目前仅支持小写 `logiqa2`，未注册的基准返回 404。题目字段 `datasetId` 区分基准内部的数据集，题组可以跨语言和数据划分。准备、结束和轨迹结果均包含 `benchmark`。
+引擎前缀为 `/engine/api/v1`。每个基准独立注册 `/benchmarks/{benchmark}/experiments` 下的五个接口。目前仅支持小写 `logiqa2`，未注册的基准返回 404。题目字段 `datasetId` 区分基准内部的数据集，题组可以跨语言和数据划分。准备、结束和轨迹结果均包含 `benchmark`。
 
-以下路径均相对基址。三个 POST 都无请求体。普通 JSON 使用 `{code, message, data}`，成功时 HTTP 和 `code` 均为 200。`runId` 为 32 位小写十六进制字符串，时间戳统一使用 UTC。原始模型数据保留 Ollama 自己的字段名和单位。
+以下路径均相对基址。只有复核接口需要 JSON 请求体。普通 JSON 使用 `{code, message, data}`，成功时 HTTP 和 `code` 均为 200。`runId` 为 32 位小写十六进制字符串，时间戳统一使用 UTC。原始模型数据保留 Ollama 自己的字段名和单位。
 
 ### 1. 实验准备 POST /engine/api/v1/benchmarks/logiqa2/experiments/prepare
 
@@ -228,6 +232,64 @@ try {
 轨迹按配置顺序包含全部题目。未发起聊天请求的题目返回空 `rounds`。失败时检查题目和轮次的 `error`。`rawResponse.data` 是原始 NDJSON 字符串，遇到非法 UTF-8 则 `encoding` 为 `base64`，对整个字段解码即可还原原始字节。异常退出时部分聚合数据可能缺失，优先查看已落盘的原始流。
 
 目录为 `logs/experiments/logiqa2/<runId>/`，包含实验清单、配置、模板、模型、题组和 `items/<itemId>/task.json`。每轮在 `rounds/001/` 等子目录保留请求体、原始响应、聚合结果、展示块及计时信息。`logs/experiments/logiqa2/latest.json` 只指向本基准最近结束的实验。日志不自动清理。
+
+### 结果复核
+
+`POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/review`
+
+调用 `finish` 后，使用同一次实验的 `runId` 和 `Content-Type: application/json` 提交评价。每道 `SUCCEEDED` 题目必须出现一次，顺序任意。`participantCorrect` 表示被试认为模型是否答对，只接受 JSON 布尔值。不要提交 `FAILED` 或 `SKIPPED` 题目。
+
+```json
+{
+  "items": [
+    {"itemId": 101, "participantCorrect": false},
+    {"itemId": 102, "participantCorrect": true}
+  ]
+}
+```
+
+服务按实验快照顺序复核，全部处理完毕后一次返回 JSON。下例中两题均完成比对，被试对第 101 题的判断与模型实际正误不一致。
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "runId": "0123456789abcdef0123456789abcdef",
+    "reviewId": "abcdef0123456789abcdef0123456789",
+    "reviewedCount": 2,
+    "disagreements": [
+      {
+        "itemId": 101,
+        "context": "甲和乙中只有乙到场。",
+        "question": "谁到场了？",
+        "options": ["甲", "乙"],
+        "goldAnswer": "B",
+        "modelAnswer": "B",
+        "modelCorrect": true,
+        "participantCorrect": false
+      }
+    ],
+    "unresolved": []
+  }
+}
+```
+
+服务从 PostgreSQL 批量只读查询标准答案，核对数据集 ID、数据集哈希与题目哈希。提取时只发送原题选项和 `rounds/001/response.json` 中的 `content`，不发送标准答案、评价、`thinking` 或工具调用。每题独立使用[提取提示词](../prompts/extract_choice.txt)和限定选项的 JSON Schema。MRC 使用大写字母比较，NLI 先将字母映射为 `entailed` 或 `not entailed`。模型提取仍可能出错，排查异议时可对照原始正文。
+
+`reviewedCount` 只统计成功比对的题目。`disagreements` 仅包含 `modelCorrect != participantCorrect` 的项。还需检查 `unresolved`，其中每项形如 `{"itemId":102,"reason":"UNKNOWN"}`，不计为答错。未执行的 `SKIPPED` 题目不参与复核。
+
+| reason | 含义 |
+| --- | --- |
+| `TASK_FAILED` | 原始推理失败或被取消 |
+| `INVALID_RECORD` | 原始回答文件缺失或损坏 |
+| `EMPTY_CONTENT` | 回答正文为空 |
+| `UNKNOWN` | 提取模型无法确定唯一选项 |
+| `EXTRACTION_FAILED` | 单题请求超时、流异常、格式不合法或选项越界 |
+
+题目集合不符返回 422，`data.missingItemIds` 和 `data.unexpectedItemIds` 列出差异。实验未结束、无成功题目、题库版本不符或本基准正在复核时返回 409。题库读取失败或提取模型无法初始化返回 503。请确认只读账号有 `gold_answer` 列的查询权限。
+
+客户端应为整组串行提取留出时间，每题超时沿用实验快照的 `runtime.timeoutSeconds`。重复提交会重新提取，生成独立的 `reviews/<reviewId>/` 目录，保存评价、提取模型信息、各题请求和原始响应以及 `result.json`。复核记录保存在对应实验目录内，不修改原始轨迹和最近实验索引。
 
 ## 错误处理
 

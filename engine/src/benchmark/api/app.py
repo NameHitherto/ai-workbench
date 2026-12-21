@@ -59,9 +59,12 @@ def create_app(config: Path | None, client: Ollama, dsn: str | None, root: Path)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, exc: RequestValidationError):
-        return JSONResponse(
-            {"code": 422, "message": "实验 ID 或题目 ID 格式错误", "data": None}, status_code=422
-        )
+        message = "实验 ID 或题目 ID 格式错误"
+        if any(error["loc"][0] == "body" for error in exc.errors()):
+            message = (
+                "请提交非空 items 列表，每项包含不重复的正整数 itemId 和布尔值 participantCorrect"
+            )
+        return JSONResponse({"code": 422, "message": message, "data": None}, status_code=422)
 
     @app.exception_handler(404)
     async def unknown_endpoint(request: Request, exc: Exception):

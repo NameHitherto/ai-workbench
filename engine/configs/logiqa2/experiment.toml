@@ -4,6 +4,10 @@ inference_config = "../direct.toml"
 # 改为本机已就绪题库的 benchmark_item.id，顺序即展示顺序。
 item_ids = [101, 102, 103]
 
+[review]
+# 默认另起对话使用答题模型，也可指定独立的本机提取模型。
+# model = "qwen3.5:9b"
+
 [response]
 channels = ["thinking", "content", "tool_calls"]
 mode = "incremental"

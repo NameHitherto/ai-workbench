@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from ..experiments.state import ItemSnapshot, Manifest, Record, TaskRecord
 
@@ -9,6 +9,22 @@ class Result[T](BaseModel):
     code: int = 200
     message: str = "success"
     data: T
+
+
+class ParticipantRating(Record, strict=True, extra="forbid"):
+    item_id: int = Field(gt=0)
+    participant_correct: bool = Field(description="被试认为模型答对时为 true，答错时为 false")
+
+
+class ReviewRequest(Record, extra="forbid"):
+    items: list[ParticipantRating] = Field(min_length=1)
+
+    @field_validator("items")
+    @classmethod
+    def unique_items(cls, items: list[ParticipantRating]) -> list[ParticipantRating]:
+        if len({item.item_id for item in items}) != len(items):
+            raise ValueError("题目 ID 不能重复")
+        return items
 
 
 class PlaybackInfo(Record):

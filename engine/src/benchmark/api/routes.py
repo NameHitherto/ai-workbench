@@ -3,9 +3,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
 
+from ..experiments.review import ReviewResult
 from ..experiments.service import ExperimentService
 from ..experiments.state import ExperimentError, Manifest
-from .schemas import ExperimentTrace, ItemTrace, PreparedExperiment, PreparedItem, Result
+from .schemas import (
+    ExperimentTrace,
+    ItemTrace,
+    PreparedExperiment,
+    PreparedItem,
+    Result,
+    ReviewRequest,
+)
 from .streaming import TaskStream
 
 
@@ -55,6 +63,12 @@ def experiment_router(
     @router.post("/{runId}/finish", summary="结束实验，可提前结束")
     async def finish(runId: RunId) -> Result[Manifest]:
         return Result[Manifest](data=await engine.finish(runId))
+
+    @router.post("/{runId}/review", summary="复核已结束实验的被试评价")
+    async def review(runId: RunId, body: ReviewRequest) -> Result[ReviewResult]:
+        """提交所有执行成功题目的评价。逐题独立提取答案后，返回异议和无法判定的题目。"""
+        ratings = {item.item_id: item.participant_correct for item in body.items}
+        return Result[ReviewResult](data=await engine.review(runId, ratings))
 
     @router.get(
         "/latest/trace",

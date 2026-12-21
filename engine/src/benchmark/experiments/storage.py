@@ -93,6 +93,50 @@ class ExperimentStore:
     def load_task(self, run: Manifest, item_id: int) -> TaskRecord:
         return TaskRecord.model_validate(read_json(self.item_dir(run, item_id) / "task.json"))
 
+    def review_group(self, run: Manifest, rated: set[int]) -> tuple[dict, list[dict], list[int]]:
+        directory = self.root / run.run_id
+        config = read_json(directory / "config.json")
+        snapshots = read_json(directory / "items.json")
+        if [item["itemId"] for item in snapshots] != config["experiment"]["itemIds"]:
+            raise ExperimentError(500, "题组快照与实验配置不一致")
+        succeeded = []
+        failed = []
+        for item in snapshots:
+            task = self.load_task(run, item["itemId"])
+            if task.item_id != item["itemId"] or task.status not in {
+                "SUCCEEDED",
+                "FAILED",
+                "SKIPPED",
+            }:
+                raise ExperimentError(500, "实验任务记录异常")
+            if task.status == "SUCCEEDED":
+                succeeded.append(item)
+            elif task.status == "FAILED":
+                failed.append(task.item_id)
+        expected = {item["itemId"] for item in succeeded}
+        if not expected:
+            raise ExperimentError(409, "本次实验没有成功执行的题目")
+        if expected != rated:
+            raise ExperimentError(
+                422,
+                "请为本次实验每道执行成功的题目提交一次评价",
+                missingItemIds=sorted(expected - rated),
+                unexpectedItemIds=sorted(rated - expected),
+            )
+        return config, succeeded, failed
+
+    def review_content(self, run: Manifest, item_id: int) -> str:
+        # A direct task has one round. Never reconstruct answers from display blocks.
+        path = self.item_dir(run, item_id) / "rounds" / "001" / "response.json"
+        response = read_json(path)
+        if (
+            not isinstance(response, dict)
+            or response.get("error")
+            or not isinstance(response.get("content"), str)
+        ):
+            raise ValueError("答题记录异常")
+        return response["content"]
+
     def finished(self, run_id: str) -> Manifest:
         if not re.fullmatch("[0-9a-f]{32}", run_id):
             raise ExperimentError(404, "实验不存在")
