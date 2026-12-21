@@ -28,7 +28,7 @@ import {
 } from './experimentHelpers';
 
 export interface PrepareFailureState {
-  code: number;
+  code?: number;
   message: string;
   stage?: string;
   health?: ExperimentHealthMap;
@@ -101,7 +101,7 @@ export default function ExperimentPrepareCard({
                   实验准备未通过
                 </h3>
                 <span className="px-2 py-0.5 rounded-full text-xs font-mono bg-rose-50 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300">
-                  HTTP {prepareError.code}
+                {prepareError.code == null ? '未收到响应' : `HTTP ${prepareError.code}`}
                   {prepareError.stage ? ` · ${prepareError.stage}` : ''}
                 </span>
               </div>

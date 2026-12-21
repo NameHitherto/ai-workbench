@@ -68,8 +68,7 @@ export default function ExperimentEntryPanel() {
         });
       } else {
         setPrepareError({
-          code: 503,
-          message: getErrorMessage(err),
+          message: `${getErrorMessage(err)}。引擎可能已完成准备，请先确认是否有其他页面在使用实验。`,
         });
       }
     } finally {
@@ -86,7 +85,7 @@ export default function ExperimentEntryPanel() {
       await handlePrepare();
     } catch (err) {
       setPrepareError({
-        code: err instanceof EngineApiError ? err.code : 500,
+        code: err instanceof EngineApiError ? err.code : undefined,
         message: getErrorMessage(err),
       });
     } finally {
@@ -171,7 +170,7 @@ export default function ExperimentEntryPanel() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            disabled={preparing || Boolean(prepared) || Boolean(activeRun)}
+            disabled={preparing || resolvingConflict || Boolean(prepared) || Boolean(activeRun)}
             onClick={() => void handlePrepare()}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary-600 hover:bg-primary-700 text-white shadow-sm shadow-primary-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
