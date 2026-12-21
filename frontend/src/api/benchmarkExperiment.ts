@@ -9,6 +9,7 @@ import type {
   ExperimentTrace,
   PrepareErrorData,
   PreparedExperiment,
+  StartedExperiment,
 } from '../types/benchmarkExperiment';
 
 const LOGIQA2_EXPERIMENTS_BASE = '/engine/api/v1/benchmarks/logiqa2/experiments';
@@ -115,6 +116,13 @@ export const benchmarkExperimentApi = {
       method: 'POST',
       url: `${LOGIQA2_EXPERIMENTS_BASE}/prepare`,
       timeout: PREPARE_TIMEOUT_MS,
+    }),
+
+  startLogiQa2Experiment: (runId: string, participantId: string) =>
+    callEngineJson<StartedExperiment>({
+      method: 'POST',
+      url: `${LOGIQA2_EXPERIMENTS_BASE}/${encodeURIComponent(runId)}/start`,
+      data: { participantId },
     }),
 
   finishLogiQa2Experiment: (runId: string) =>

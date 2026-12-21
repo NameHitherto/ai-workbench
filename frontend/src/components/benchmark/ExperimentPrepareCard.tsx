@@ -12,6 +12,7 @@ import {
   RotateCcw,
   StopCircle,
   Timer,
+  UserRound,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -43,6 +44,8 @@ interface ExperimentPrepareCardProps {
   preparing: boolean;
   resolvingConflict: boolean;
   cancellingPrepared: boolean;
+  starting: boolean;
+  startError: string;
   selectedParadigm: ExperimentParadigm;
   onSelectParadigm: (paradigm: ExperimentParadigm) => void;
   showBlockWaitProgress: boolean;
@@ -62,6 +65,8 @@ export default function ExperimentPrepareCard({
   preparing,
   resolvingConflict,
   cancellingPrepared,
+  starting,
+  startError,
   selectedParadigm,
   onSelectParadigm,
   showBlockWaitProgress,
@@ -182,11 +187,11 @@ export default function ExperimentPrepareCard({
 
   const stages = buildHealthCheckStages(prepared.health);
   const playback = resolvePlaybackConfig(prepared.playback);
+  const busy = starting || cancellingPrepared;
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-emerald-200/90 dark:border-emerald-800/60 p-6 shadow-sm space-y-6">
-      {/* 头部状态与开始实验按钮 */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
@@ -198,14 +203,14 @@ export default function ExperimentPrepareCard({
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            模型已预加载驻留，题组与提示词已冻结，点击「开始实验」将默认进入全屏按序执行队列任务
+            模型已预加载，题组与提示词已冻结。确认被试 ID 后即可全屏开始实验。
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div>
           <button
             type="button"
-            disabled={cancellingPrepared}
+            disabled={busy}
             onClick={() => onCancelPrepared(prepared.runId)}
             title="释放当前已准备的活动实验锁，不执行题目"
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
@@ -217,18 +222,47 @@ export default function ExperimentPrepareCard({
             )}
             <span>取消本次准备</span>
           </button>
+        </div>
+      </div>
 
+      <div className="space-y-2 pb-5 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+            <span className="inline-flex items-center gap-1.5">
+              <UserRound className="w-4 h-4 text-primary-500" />
+              被试 ID
+              <span className="text-xs font-medium text-rose-600 dark:text-rose-400">必填</span>
+            </span>
+            <input
+              type="text"
+              required
+              autoComplete="off"
+              aria-label="被试 ID"
+              aria-describedby="participant-id-hint"
+              disabled={busy}
+              value={participantId}
+              onChange={(e) => onChangeParticipantId(e.target.value)}
+              placeholder="例如 sub-01"
+              className="w-full sm:w-56 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm font-normal font-mono outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 disabled:opacity-60"
+            />
+          </label>
           <button
             type="button"
-            disabled={cancellingPrepared || prepared.items.length === 0}
+            disabled={busy || !participantId.trim() || prepared.items.length === 0}
             onClick={onStartExperiment}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-md shadow-emerald-500/20 disabled:opacity-50 transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-md shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
           >
-            <Play className="w-4 h-4 fill-current" />
-            <span>开始实验</span>
+            {starting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
+            <span>{starting ? '正在开始…' : '开始实验'}</span>
             <Maximize2 className="w-3.5 h-3.5 opacity-80" />
           </button>
         </div>
+        <p id="participant-id-hint" className="text-xs text-slate-500 dark:text-slate-400">
+          实验开始后无法修改本轮被试 ID。
+        </p>
+        {startError && (
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{startError}</p>
+        )}
       </div>
 
       {/* 五阶段健康矩阵 */}
@@ -267,7 +301,7 @@ export default function ExperimentPrepareCard({
             type="button"
             role="radio"
             aria-checked={selectedParadigm === 'block_hold'}
-            disabled={cancellingPrepared}
+            disabled={busy}
             onClick={() => onSelectParadigm('block_hold')}
             className={`text-left rounded-xl border p-4 transition-all flex items-start gap-3 disabled:opacity-50 cursor-pointer ${
               selectedParadigm === 'block_hold'
@@ -303,7 +337,7 @@ export default function ExperimentPrepareCard({
             type="button"
             role="radio"
             aria-checked={selectedParadigm === 'sse_stream'}
-            disabled={cancellingPrepared}
+            disabled={busy}
             onClick={() => onSelectParadigm('sse_stream')}
             className={`text-left rounded-xl border p-4 transition-all flex items-start gap-3 disabled:opacity-50 cursor-pointer ${
               selectedParadigm === 'sse_stream'
@@ -363,7 +397,7 @@ export default function ExperimentPrepareCard({
             role="switch"
             aria-label="显示响应块等待进度条"
             aria-checked={showBlockWaitProgress}
-            disabled={cancellingPrepared}
+            disabled={busy}
             onClick={() => onToggleBlockWaitProgress(!showBlockWaitProgress)}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 cursor-pointer ${
               showBlockWaitProgress
@@ -379,13 +413,11 @@ export default function ExperimentPrepareCard({
           </button>
         </div>
 
-        {/* 异议触发键（键盘/手柄）与被试编号配置 */}
+        {/* 异议触发键（键盘/手柄） */}
         <TriggerKeyConfigSection
           binding={triggerBinding}
           onChange={onChangeTriggerBinding}
-          participantId={participantId}
-          onChangeParticipantId={onChangeParticipantId}
-          disabled={cancellingPrepared}
+          disabled={busy}
         />
       </div>
 

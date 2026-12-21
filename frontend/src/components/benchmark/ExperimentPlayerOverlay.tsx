@@ -52,7 +52,7 @@ interface ExperimentPlayerOverlayProps {
   paradigm?: ExperimentParadigm;
   showBlockWaitProgress?: boolean;
   triggerBinding?: TriggerBindingConfig;
-  participantId?: string;
+  participantId: string;
   onFinished: (
     manifest: ExperimentManifest | null,
     session: CapturedExperimentSession,
@@ -249,7 +249,7 @@ export default function ExperimentPlayerOverlay({
   paradigm = 'block_hold',
   showBlockWaitProgress = false,
   triggerBinding = DEFAULT_TRIGGER_BINDING,
-  participantId = '',
+  participantId,
   onFinished,
 }: ExperimentPlayerOverlayProps) {
   const initialPlayback = resolvePlaybackConfig(experiment.playback);
@@ -278,8 +278,6 @@ export default function ExperimentPlayerOverlay({
   showBlockWaitProgressRef.current = showBlockWaitProgress;
   const triggerBindingRef = useRef(triggerBinding);
   triggerBindingRef.current = triggerBinding;
-  const participantIdRef = useRef(participantId);
-  participantIdRef.current = participantId;
 
   const handleTriggerInput = useCallback((press: TriggerPressInput) => {
     recorderRef.current?.recordTriggerPress(press);
@@ -397,7 +395,7 @@ export default function ExperimentPlayerOverlay({
         paradigm,
         showBlockWaitProgress: showBlockWaitProgressRef.current,
         triggerBinding: triggerBindingRef.current,
-        initialParticipantId: participantIdRef.current,
+        initialParticipantId: participantId,
       });
       recorderRef.current = recorder;
       recorder.startExperiment();
@@ -640,7 +638,7 @@ export default function ExperimentPlayerOverlay({
         controller.abort();
       }
     };
-  }, [experiment, paradigm, exitFullscreenSafe]);
+  }, [experiment, paradigm, participantId, exitFullscreenSafe]);
 
   const isSilent = phase === 'silent_interval';
   const isQuestionCentered = phase === 'question_center';

@@ -62,6 +62,11 @@ export interface PreparedExperiment {
   items: LogiQa2PreparedItem[];
 }
 
+export interface StartedExperiment {
+  runId: string;
+  participantId: string;
+}
+
 export interface PrepareErrorData {
   stage?: ExperimentHealthStage | string;
   health?: ExperimentHealthMap;

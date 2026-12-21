@@ -153,6 +153,13 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
     });
   });
 
+  await page.route(`**/experiments/${RUN_ID}/start`, async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ participantId: 'sub-e2e-01' });
+    await route.fulfill({
+      json: { code: 200, message: 'success', data: { runId: RUN_ID, participantId: 'sub-e2e-01' } },
+    });
+  });
+
   await page.route(
     `**/engine/api/v1/benchmarks/logiqa2/experiments/${RUN_ID}/items/*/execute`,
     async (route) => {
@@ -249,7 +256,7 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
 
   // 1. 准备界面：填写被试编号，录制键盘触发键 KeyJ，并确认虚拟手柄已连接
   await expect(page.getByText('已连接 1 个手柄')).toBeVisible();
-  await page.getByLabel('被试编号').fill('sub-e2e-01');
+  await page.getByLabel('被试 ID').fill('sub-e2e-01');
   await expect(page.getByTestId('keyboard-trigger-badge')).toContainText('Space（空格键）');
   await page.getByRole('button', { name: '录制按键' }).click();
   await page.keyboard.press('KeyJ');

@@ -47,6 +47,8 @@ export default function ExperimentEntryPanel() {
   const [triggerBinding, setTriggerBinding] =
     useState<TriggerBindingConfig>(DEFAULT_TRIGGER_BINDING);
   const [participantId, setParticipantId] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState('');
 
   const [activeRun, setActiveRun] = useState<{
     experiment: PreparedExperiment;
@@ -74,6 +76,7 @@ export default function ExperimentEntryPanel() {
     setFinishError('');
     try {
       const result = await benchmarkExperimentApi.prepareLogiQa2Experiment();
+      setStartError('');
       setPrepared(result);
     } catch (err) {
       setPrepared(null);
@@ -154,31 +157,48 @@ export default function ExperimentEntryPanel() {
     }
   };
 
-  const handleStartExperiment = () => {
-    if (!prepared) {
+  const handleStartExperiment = async () => {
+    const id = participantId.trim();
+    if (!prepared || !id || starting || cancellingPrepared) {
       return;
     }
-    // 在用户点击事件同步栈内触发浏览器全屏，确保手势授权生效
-    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-      void document.documentElement.requestFullscreen().catch(() => {
-        // 浏览器策略受限时自动由固定全屏遮罩承接
+    setStarting(true);
+    setStartError('');
+    // 在点击事件中申请全屏，浏览器拒绝时仍可使用播放器遮罩。
+    const fullscreen = !document.fullscreenElement
+      ? document.documentElement.requestFullscreen?.().catch(() => undefined)
+      : undefined;
+    try {
+      const started = await benchmarkExperimentApi.startLogiQa2Experiment(prepared.runId, id);
+      if (started.runId !== prepared.runId || started.participantId !== id) {
+        throw new Error('引擎返回的实验或被试 ID 不一致，请核对后重试');
+      }
+      reviewRequestSeqRef.current += 1;
+      setLastManifest(null);
+      setLastSession(null);
+      setReviewLoading(false);
+      setReviewResult(null);
+      setReviewError('');
+      setFinishError('');
+      setActiveRun({
+        experiment: prepared,
+        paradigm: selectedParadigm,
+        showBlockWaitProgress,
+        triggerBinding,
+        participantId: started.participantId,
       });
+      setPrepared(null);
+    } catch (err) {
+      setStartError(getErrorMessage(err));
+      if (fullscreen) {
+        await fullscreen;
+        if (document.fullscreenElement === document.documentElement) {
+          await document.exitFullscreen().catch(() => undefined);
+        }
+      }
+    } finally {
+      setStarting(false);
     }
-    reviewRequestSeqRef.current += 1;
-    setLastManifest(null);
-    setLastSession(null);
-    setReviewLoading(false);
-    setReviewResult(null);
-    setReviewError('');
-    setFinishError('');
-    setActiveRun({
-      experiment: prepared,
-      paradigm: selectedParadigm,
-      showBlockWaitProgress,
-      triggerBinding,
-      participantId,
-    });
-    setPrepared(null);
   };
 
   const handleExperimentFinished = (
@@ -267,6 +287,8 @@ export default function ExperimentEntryPanel() {
         preparing={preparing}
         resolvingConflict={resolvingConflict}
         cancellingPrepared={cancellingPrepared}
+        starting={starting}
+        startError={startError}
         selectedParadigm={selectedParadigm}
         onSelectParadigm={setSelectedParadigm}
         showBlockWaitProgress={showBlockWaitProgress}
@@ -274,7 +296,10 @@ export default function ExperimentEntryPanel() {
         triggerBinding={triggerBinding}
         onChangeTriggerBinding={setTriggerBinding}
         participantId={participantId}
-        onChangeParticipantId={setParticipantId}
+        onChangeParticipantId={(value) => {
+          setParticipantId(value);
+          setStartError('');
+        }}
         onStartExperiment={handleStartExperiment}
         onResolveConflictAndRetry={(runId) => void handleResolveConflictAndRetry(runId)}
         onCancelPrepared={(runId) => void handleCancelPrepared(runId)}

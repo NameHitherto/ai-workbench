@@ -382,7 +382,7 @@ export interface SessionRecorderInitOptions {
   paradigm: ExperimentParadigm;
   showBlockWaitProgress: boolean;
   triggerBinding: TriggerBindingConfig;
-  initialParticipantId?: string;
+  initialParticipantId: string;
   clock?: ClockAdapter;
 }
 
@@ -433,7 +433,7 @@ export class ExperimentSessionRecorder {
     this.paradigm = options.paradigm;
     this.showBlockWaitProgress = options.showBlockWaitProgress;
     this.triggerBinding = structuredClone(options.triggerBinding);
-    this.initialParticipantId = (options.initialParticipantId ?? '').trim();
+    this.initialParticipantId = options.initialParticipantId;
     this.clock = options.clock ?? createDefaultClockAdapter();
     this.timeOriginEpochMs =
       this.clock.timeOrigin ?? this.clock.nowEpoch() - this.clock.nowMono();

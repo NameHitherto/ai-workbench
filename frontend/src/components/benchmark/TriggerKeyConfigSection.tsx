@@ -5,7 +5,6 @@ import {
   Keyboard,
   Radio,
   RotateCcw,
-  UserRound,
 } from 'lucide-react';
 import type { TriggerBindingConfig } from '../../types/benchmarkExperiment';
 import {
@@ -19,16 +18,12 @@ import {
 interface TriggerKeyConfigSectionProps {
   binding: TriggerBindingConfig;
   onChange: (next: TriggerBindingConfig) => void;
-  participantId: string;
-  onChangeParticipantId: (next: string) => void;
   disabled?: boolean;
 }
 
 export default function TriggerKeyConfigSection({
   binding,
   onChange,
-  participantId,
-  onChangeParticipantId,
   disabled = false,
 }: TriggerKeyConfigSectionProps) {
   const [capturingMode, setCapturingMode] = useState<'none' | 'keyboard' | 'gamepad'>('none');
@@ -203,7 +198,7 @@ export default function TriggerKeyConfigSection({
         <div className="space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-              异议触发键与被试采集配置
+              异议触发键配置
             </span>
             <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-indigo-100/80 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300">
               全程静默无视觉干扰
@@ -213,23 +208,6 @@ export default function TriggerKeyConfigSection({
             实验期间被试不认可模型分析或答案时按下触发键即可标记该题，实验结束后自动发起复核
           </p>
         </div>
-
-        {/* 可选被试标识 */}
-        <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5">
-          <UserRound className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-            被试编号
-          </span>
-          <input
-            type="text"
-            disabled={disabled}
-            value={participantId}
-            onChange={(e) => onChangeParticipantId(e.target.value)}
-            placeholder="可选，如 sub-01"
-            aria-label="被试编号"
-            className="w-28 sm:w-32 text-xs font-mono text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none placeholder:text-slate-400"
-          />
-        </label>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

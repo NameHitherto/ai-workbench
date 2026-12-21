@@ -1,6 +1,32 @@
 import { expect, test } from '@playwright/test';
 
 const RUN_ID = '0123456789abcdef0123456789abcdef';
+const START = `**/engine/api/v1/benchmarks/logiqa2/experiments/${RUN_ID}/start`;
+
+test.beforeEach(async ({ page }) => {
+  await page.route(START, async (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ participantId: 'sub-01' });
+    await route.fulfill({
+      json: { code: 200, message: 'success', data: { runId: RUN_ID, participantId: 'sub-01' } },
+    });
+  });
+  await page.route(`**/experiments/${RUN_ID}/review`, async (route) => {
+    await route.fulfill({
+      json: {
+        code: 200,
+        message: 'success',
+        data: {
+          runId: RUN_ID,
+          reviewId: 'abcdef0123456789abcdef0123456789',
+          reviewedCount: route.request().postDataJSON().items.length,
+          disagreements: [],
+          unresolved: [],
+        },
+      },
+    });
+  });
+});
 
 function buildPreparedExperiment(playback: {
   questionSeconds: number;
@@ -106,6 +132,52 @@ function buildSseBody(itemId: number, text: string) {
   return events.map((ev) => `data: ${JSON.stringify(ev)}\n\n`).join('');
 }
 
+test('登记必填，保存失败保留输入，重试成功前禁止播放和取消', async ({ page }) => {
+  await page.route('**/experiments/prepare', (route) =>
+    route.fulfill({
+      json: buildPreparedExperiment({ questionSeconds: 1, blockSeconds: 1, intervalSeconds: 5 }),
+    }),
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let attempts = 0;
+  await page.route(START, async (route) => {
+    attempts++;
+    if (attempts === 1) {
+      await route.fulfill({
+        status: 500,
+        json: { code: 500, message: '实验记录读写失败', data: null },
+      });
+      return;
+    }
+    await pending;
+    await route.fallback();
+  });
+  await page.goto('/benchmark/logiqa2?tab=experiment');
+  const input = page.getByLabel('被试 ID', { exact: true });
+  const start = page.getByRole('button', { name: '开始实验' });
+  const waiting = page.getByLabel('静默等待注视点');
+  await expect(input).toHaveCount(0);
+  await page.getByRole('button', { name: '实验准备' }).click();
+  await expect(start).toBeDisabled();
+  await input.fill('   ');
+  await expect(start).toBeDisabled();
+  await input.fill('  sub-01  ');
+  await start.click();
+  await expect(page.getByRole('alert')).toHaveText('实验记录读写失败');
+  await expect(input).toHaveValue('  sub-01  ');
+  await expect(waiting).not.toBeVisible();
+  await start.click();
+  await expect(input).toBeDisabled();
+  await expect(page.getByRole('button', { name: '取消本次准备' })).toBeDisabled();
+  await expect(waiting).not.toBeVisible();
+  release();
+  await expect(waiting).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
 test('点击开始实验后，首题及后续每题展示前均先进入 interval_seconds 休息准备', async ({
   page,
 }) => {
@@ -180,10 +252,11 @@ test('点击开始实验后，首题及后续每题展示前均先进入 interva
   await expect(page.getByText('题前休息准备 (O)')).toBeVisible();
   await expect(page.getByText('0.8 秒')).toBeVisible();
 
+  await page.getByLabel('被试 ID').fill('sub-01');
   startedAt = Date.now();
   await page.getByRole('button', { name: '开始实验' }).click();
 
-  // 刚点击开始实验时应立即进入静默休息准备阶段，不直接显示第一题也不提前请求推理
+  // 登记成功后进入静默休息准备阶段，不直接显示第一题也不提前请求推理
   await expect(page.getByLabel('静默等待注视点')).toBeVisible();
   await expect(page.getByText('第一道实验题目内容')).not.toBeVisible();
   expect(executedAt).toEqual([]);
@@ -283,6 +356,7 @@ test('在首题前的休息准备阶段中断实验时不会发起任何单题�
 
   await page.goto('/benchmark/logiqa2?tab=experiment');
   await page.getByRole('button', { name: '实验准备' }).click();
+  await page.getByLabel('被试 ID').fill('sub-01');
   await page.getByRole('button', { name: '开始实验' }).click();
 
   await expect(page.getByLabel('静默等待注视点')).toBeVisible();
@@ -381,6 +455,7 @@ test('准备就绪后可切换流式输出范式，按固定 token 速率流式�
   await expect(page.getByText('打印后等待')).toBeVisible();
   await expect(page.getByText('0.7 秒', { exact: true })).toBeVisible();
 
+  await page.getByLabel('被试 ID').fill('sub-01');
   startedAt = Date.now();
   await page.getByRole('button', { name: '开始实验' }).click();
 
