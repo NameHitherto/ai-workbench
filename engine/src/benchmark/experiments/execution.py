@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 from time import perf_counter
 
@@ -7,10 +6,10 @@ from ..adapters.base import PreparedGroup
 from ..models.ollama.client import Ollama
 from ..responses.events import ResponseBlock, normalize
 from ..responses.pipeline import ResponsePipeline
-from ..tracing.recorder import write_json
 from .config import ExperimentSettings, Playback
+from .rounds import RoundRecorder, append_record, camel_keys, response_data
 from .state import Manifest, TaskRecord, now
-from .storage import ExperimentStore, camel_keys, read_json, response_data
+from .storage import ExperimentStore
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +70,7 @@ class Execution:
         self.clock = PlaybackClock(settings.playback)
         self.pipeline = ResponsePipeline(settings.response)
         self.round = 1
-        self.folder = store.item_dir(run, item_id) / "rounds" / f"{self.round:03d}"
+        self.recorder = RoundRecorder(store.item_dir(run, item_id), self.round)
         self.cancel_reason: str | None = None
         self.worker: asyncio.Task | None = None
         self.started = False
@@ -79,8 +78,7 @@ class Execution:
     def send(self, kind: str, **values):
         event = {"type": kind, "itemId": self.task.item_id, **values}
         if kind == "block":
-            with (self.folder / "blocks.ndjson").open("ab") as file:
-                file.write((json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8"))
+            append_record(self.recorder.path / "blocks.jsonl", event)
         self.events.put_nowait(event)
 
     def emit_blocks(self, blocks: list[ResponseBlock]):
@@ -133,21 +131,14 @@ class Execution:
             if self.cancel_reason:
                 raise asyncio.CancelledError
             result = await group.run(
-                self.task.item_id, client, digest, self.folder, self.on_graph_event
+                self.task.item_id, client, digest, self.recorder, self.on_graph_event
             )
             error = result["error"]
             if not error:
                 self.emit_blocks(self.pipeline.finish())
         except asyncio.CancelledError:
             error = self.cancel_reason or "推理已取消"
-            partial = self.folder / "response.json"
-            try:
-                result = read_json(partial)
-            except FileNotFoundError:
-                # The client can disconnect before the model node even starts.
-                result = {}
-            except (OSError, ValueError):
-                logger.exception("无法读取已取消任务的部分响应")
+            result = self.recorder.result
         except Exception:
             logger.exception("单题推理失败，题目 %s", self.task.item_id)
             error = "单题推理异常，请检查引擎日志"
@@ -156,11 +147,10 @@ class Execution:
         timing = self.clock.summary(usage)
         self.run.status = "READY"
         try:
-            if self.folder.exists():
-                write_json(self.folder / "timing.json", timing)
+            self.recorder.finish(timing, error)
         except OSError:
-            logger.exception("保存计时信息失败")
-            error = "保存计时信息失败"
+            logger.exception("保存轮次响应失败")
+            error = "保存轮次响应失败"
         self.task.complete(error)
         try:
             self.store.save_task(self.run, self.task)

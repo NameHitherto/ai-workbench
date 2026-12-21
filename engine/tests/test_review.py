@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from benchmark.adapters.logiqa2.items import LogiQA2Snapshot
 from benchmark.api.app import create_app
+from benchmark.experiments.rounds import append_record
 from benchmark.models.ollama.client import Ollama
 from benchmark.tracing.recorder import write_json
 
@@ -90,8 +91,9 @@ def review(tmp_path, monkeypatch):
         task = store.load_task(run, i)
         task.complete(None)
         store.save_task(run, task)
-        paths[i] = store.item_dir(run, i) / "rounds/001/response.json"
-        write_json(paths[i], {"content": text, "thinking": "secret"})
+        paths[i] = store.item_dir(run, i) / "responses.jsonl"
+        append_record(paths[i].with_name("requests.jsonl"), {"round": 1})
+        append_record(paths[i], {"round": 1, "content": text, "thinking": "secret"})
     store.finish(run)
     with TestClient(app) as api:
         yield SimpleNamespace(
@@ -179,7 +181,8 @@ def test_uncertain_or_failed_extraction_never_counts_as_wrong_and_continues(revi
 
 def test_missing_or_empty_content_never_uses_thinking(review):
     review.paths[1].unlink()
-    write_json(review.paths[2], {"content": "  ", "thinking": "B"})
+    append_record(review.paths[2].with_name("requests.jsonl"), {"round": 2})
+    append_record(review.paths[2], {"round": 2, "content": "  ", "thinking": "B"})
     data = review.api.post(review.url, json={"items": RATINGS}).json()["data"]
     assert data["unresolved"] == [
         {"itemId": 1, "reason": "INVALID_RECORD"},
@@ -220,3 +223,16 @@ def test_only_successful_answers_require_ratings(review, status):
     assert data["reviewedCount"] == 1 and len(review.calls) == 1
     expected = [{"itemId": 2, "reason": "TASK_FAILED"}] if status == "FAILED" else []
     assert data["unresolved"] == expected
+
+
+def test_review_does_not_fall_back_to_a_previous_round(review):
+    for path in review.paths.values():
+        append_record(path.with_name("requests.jsonl"), {"round": 2})
+    with review.paths[1].open("ab") as file:
+        file.write(b'{"round":2,"content":"B"')
+    data = review.api.post(review.url, json={"items": RATINGS}).json()["data"]
+    assert data["unresolved"] == [
+        {"itemId": 1, "reason": "INVALID_RECORD"},
+        {"itemId": 2, "reason": "INVALID_RECORD"},
+    ]
+    assert not review.calls

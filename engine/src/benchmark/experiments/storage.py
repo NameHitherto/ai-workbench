@@ -1,64 +1,16 @@
-import base64
 import json
 import re
 from collections.abc import Sequence
 from pathlib import Path
 from uuid import uuid4
 
-from pydantic.alias_generators import to_camel
-
 from ..tracing.recorder import write_json
+from .rounds import records, round_traces
 from .state import RUN_ID_PATTERN, ExperimentError, ItemSnapshot, Manifest, TaskRecord, now
 
 
 def read_json(path: Path):
     return json.loads(path.read_bytes())
-
-
-def camel_keys(data: dict) -> dict:
-    return {to_camel(k): v for k, v in data.items()}
-
-
-def response_data(data: dict) -> dict:
-    return {
-        "thinking": data.get("thinking", ""),
-        "content": data.get("content", ""),
-        "toolCalls": data.get("tool_calls", []),
-    }
-
-
-def raw_response(path: Path) -> dict:
-    raw = path.read_bytes() if path.exists() else b""
-    try:
-        return {"encoding": "utf-8", "data": raw.decode("utf-8")}
-    except UnicodeDecodeError:
-        return {"encoding": "base64", "data": base64.b64encode(raw).decode("ascii")}
-
-
-def read_blocks(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    with path.open("rb") as file:
-        # An interrupted final append is not a committed block.
-        return [json.loads(line) for line in file if line.endswith(b"\n")]
-
-
-def round_trace(folder: Path, task: TaskRecord) -> dict:
-    def optional(name: str):
-        path = folder / name
-        return read_json(path) if path.exists() else None
-
-    response = optional("response.json") or {}
-    return {
-        "round": int(folder.name),
-        "request": optional("request.json"),
-        "rawResponse": raw_response(folder / "response.ndjson"),
-        "response": response_data(response),
-        "blocks": read_blocks(folder / "blocks.ndjson"),
-        "usage": camel_keys(response.get("usage", {})),
-        "timing": optional("timing.json"),
-        "error": task.error or response.get("error"),
-    }
 
 
 class ExperimentStore:
@@ -157,16 +109,20 @@ class ExperimentStore:
         return config, succeeded, failed
 
     def review_content(self, run: Manifest, item_id: int) -> str:
-        # A direct task has one round. Never reconstruct answers from display blocks.
-        path = self.item_dir(run, item_id) / "rounds" / "001" / "response.json"
-        response = read_json(path)
-        if (
-            not isinstance(response, dict)
-            or response.get("error")
-            or not isinstance(response.get("content"), str)
-        ):
-            raise ValueError("答题记录异常")
-        return response["content"]
+        # Review the last model answer, never display blocks or hidden thinking.
+        folder = self.item_dir(run, item_id)
+        requests = records(folder / "requests.jsonl", require_complete=True)
+        responses = records(folder / "responses.jsonl", require_complete=True)
+        answer = None
+        for number, (request, response) in enumerate(zip(requests, responses, strict=True), 1):
+            if request.get("round") != number or response.get("round") != number:
+                raise ValueError("答题轮次不一致")
+            if response.get("error"):
+                raise ValueError("答题记录异常")
+            answer = response.get("content")
+        if not isinstance(answer, str):
+            raise TypeError("缺少答题正文")
+        return answer
 
     def finished(self, run_id: str) -> Manifest:
         if run_id not in self._directories:
@@ -252,12 +208,10 @@ class ExperimentStore:
         for item in items:
             task = self.load_task(run, item["itemId"])
             item.update(task.data())
-            rounds = self.item_dir(run, task.item_id) / "rounds"
-            item["rounds"] = [
-                round_trace(folder, task)
-                for folder in sorted(rounds.glob("[0-9]*"))
-                if folder.name.isdecimal() and (folder / "response.ndjson").is_file()
-            ]
+            try:
+                item["rounds"] = round_traces(self.item_dir(run, task.item_id), task)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ExperimentError(500, "单题轨迹记录异常", itemId=task.item_id) from exc
         return {
             **run.data(),
             "config": config,

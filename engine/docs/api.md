@@ -256,7 +256,17 @@ try {
 
 #### 实验日志
 
-实验目录为 `logs/experiments/logiqa2/<participantId>/<runId>/`。`manifest.json` 保存被试、状态、起止时间和统计。`config.json`、`model.json`、`templates.json`、`items.json` 各保存一份实验快照。`items/<itemId>/task.json` 保存单题状态。每轮在 `rounds/001/` 等子目录保留请求体、原始响应、聚合结果、展示块及计时信息。
+实验目录为 `logs/experiments/logiqa2/<participantId>/<runId>/`。`manifest.json` 保存被试、状态、起止时间和统计。`config.json`、`model.json`、`templates.json`、`items.json` 各保存一份实验快照。`items/<itemId>/` 下按需写入以下文件。
+
+| 文件 | 内容 |
+| --- | --- |
+| `task.json` | 当前单题状态和时间，更新时以临时文件替换 |
+| `requests.jsonl` | 每轮一行，记录 `round`、`rawStart` 和请求体 `request` |
+| `response.raw` | 按接收顺序追加原始响应字节，含错误响应和不完整分片 |
+| `responses.jsonl` | 每轮一行，记录 `round`、`rawEnd`、`streamStarted`、实际模型摘要、聚合响应、用量、计时和错误 |
+| `blocks.jsonl` | 每个展示块一行，含 `round`、`blockIndex`、内容与就绪时间 |
+
+轮次从 1 开始。字节区间采用左闭右开 `[rawStart, rawEnd)`。异常退出后忽略 JSONL 末尾未换行的残缺行，缺失结束位置时读至下一轮起点或文件末尾。轨迹接口仍按 `rounds` 数组返回。复核读取最后一轮聚合正文。
 
 服务启动时按基准扫描被试目录下的清单，重建 `runId` 到目录的索引，收尾未结束实验，并修复基准目录下的 `latest.json`。该文件记录最近结束实验的 `benchmark`、`participantId` 和 `runId`。日志不自动清理。旧版单层目录不参与扫描。
 
@@ -302,7 +312,7 @@ try {
 }
 ```
 
-服务从 PostgreSQL 批量只读查询标准答案，核对数据集 ID、数据集哈希与题目哈希。提取时只发送原题选项和 `rounds/001/response.json` 中的 `content`，不发送标准答案、评价、`thinking` 或工具调用。每题独立使用[提取提示词](../prompts/extract_choice.txt)和限定选项的 JSON Schema。MRC 使用大写字母比较，NLI 先将字母映射为 `entailed` 或 `not entailed`。模型提取仍可能出错，排查异议时可对照原始正文。
+服务从 PostgreSQL 批量只读查询标准答案，核对数据集 ID、数据集哈希与题目哈希。提取时只发送原题选项和 `responses.jsonl` 最后一轮的 `content`，不发送标准答案、评价、`thinking` 或工具调用。每题独立使用[提取提示词](../prompts/extract_choice.txt)和限定选项的 JSON Schema。MRC 使用大写字母比较，NLI 先将字母映射为 `entailed` 或 `not entailed`。模型提取仍可能出错，排查异议时可对照原始正文。
 
 `reviewedCount` 只统计成功比对的题目。`disagreements` 仅包含 `modelCorrect != participantCorrect` 的项。还需检查 `unresolved`，其中每项形如 `{"itemId":102,"reason":"UNKNOWN"}`，不计为答错。未执行的 `SKIPPED` 题目不参与复核。
 

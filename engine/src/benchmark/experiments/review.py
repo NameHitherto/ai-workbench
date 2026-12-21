@@ -93,7 +93,7 @@ async def review_run(
         item_id = question.item_id
         try:
             content = await asyncio.to_thread(store.review_content, run, item_id)
-        except (OSError, ValueError):
+        except (OSError, TypeError, ValueError):
             result.unresolved.append(Unresolved(item_id=item_id, reason="INVALID_RECORD"))
             continue
         if not content.strip():

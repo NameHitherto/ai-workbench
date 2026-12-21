@@ -8,7 +8,7 @@ from langgraph.config import get_stream_writer
 from langgraph.runtime import Runtime
 
 from ...models.ollama.client import Ollama
-from ...tracing.recorder import Recorder, write_bytes
+from ...tracing.recorder import Recorder
 from ..state import AgentState
 
 
@@ -24,8 +24,7 @@ def prepare_request(state: AgentState, runtime: Runtime[Run]) -> dict:
     model = state["config"].model
     request = runtime.context.client.prepare(model, state["messages"])
     runtime.context.request = request
-    folder = runtime.context.recorder.path
-    write_bytes(folder / "request.json", request.content)
+    runtime.context.recorder.request(request.content)
     return {"request": json.loads(request.content)}
 
 
@@ -41,7 +40,7 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
     error = None
     try:
         details = await run.client.describe(config.model)
-        run.recorder.write("model.json", details)
+        run.recorder.model(details)
         metadata = {key: details[key] for key in ("version", "name", "digest")}
         if run.expected_digest is not None and metadata["digest"] != run.expected_digest:
             raise ValueError("本地模型版本已变化，请结束当前实验并重新准备")
@@ -49,7 +48,7 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
         if request is None:
             raise ValueError("尚未构建请求")
         started = perf_counter()
-        with (run.recorder.path / "response.ndjson").open("wb", buffering=0) as raw:
+        with run.recorder.open_raw() as raw:
             if run.expected_digest is not None:
                 writer({"type": "round_started"})
             async for chunk in run.client.chat(request, config.runtime.timeout_seconds, raw):
@@ -67,8 +66,7 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
                     usage.update(chunk.model_dump(exclude={"message", "done"}, exclude_none=True))
     except asyncio.CancelledError:
         usage["elapsed_ms"] = round((perf_counter() - started) * 1000, 2)
-        run.recorder.write(
-            "response.json",
+        run.recorder.response(
             {
                 "thinking": "".join(parts["thinking"]),
                 "content": "".join(parts["content"]),
@@ -95,5 +93,5 @@ async def call_model(state: AgentState, runtime: Runtime[Run]) -> dict:
 
 def save_response(state: AgentState, runtime: Runtime[Run]) -> dict:
     result = {key: state[key] for key in ("thinking", "content", "tool_calls", "usage", "error")}
-    runtime.context.recorder.write("response.json", result)
+    runtime.context.recorder.response(result)
     return {}

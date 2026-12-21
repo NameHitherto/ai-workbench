@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
 from ...config import Experiment
 from ...models.ollama.client import Ollama
@@ -24,7 +23,7 @@ class LogiQA2Group:
         item_id: int,
         client: Ollama,
         digest: str,
-        trace_dir: Path,
+        recorder: Recorder,
         emit: Callable[[dict], None],
     ) -> dict:
         question = self.questions[item_id]
@@ -32,7 +31,7 @@ class LogiQA2Group:
             question,
             self.inference,
             client,
-            Recorder(trace_dir),
+            recorder,
             templates=self.templates[template_key(question)],
             expected_digest=digest,
             emit=emit,

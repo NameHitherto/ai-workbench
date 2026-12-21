@@ -1,11 +1,11 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Protocol
 
 from ..config import Experiment
 from ..experiments.state import ChoiceSnapshot, ItemSnapshot
 from ..models.ollama.client import Ollama
+from ..tracing.recorder import Recorder
 
 
 class PreparedGroup(Protocol):
@@ -22,7 +22,7 @@ class PreparedGroup(Protocol):
         item_id: int,
         client: Ollama,
         digest: str,
-        trace_dir: Path,
+        recorder: Recorder,
         emit: Callable[[dict], None],
     ) -> dict: ...
 

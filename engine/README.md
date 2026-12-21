@@ -46,7 +46,7 @@ AI Workbench 平台负责导入和维护题库。默认数据库名为 `ai_workb
 - `--item-id` 对应 `public.benchmark_item.id`。通过 `dataset_id` 关联 `public.benchmark_dataset.id`。
 - 数据集须满足 `benchmark_code = 'LOGIQA2'`、`status = 'READY'` 且 `content_sha256 IS NOT NULL`。
 - 下方授权示例列出了查询所需的全部字段。标准答案 `gold_answer` 用于评分，不进入模型请求。
-- API 准备题组时不读取标准答案。复核和 CLI 单题评分需要 `gold_answer` 列的只读权限。引擎将本基准的实验快照、轨迹、复核记录和最近实验索引保存在 `logs/experiments/logiqa2/`，不会写入题库。实验目录按 `<participantId>/<runId>/` 组织。
+- API 准备题组时不读取标准答案。复核和 CLI 单题评分需要 `gold_answer` 列的只读权限。引擎将本基准的实验快照、轨迹、复核记录和最近实验索引保存在 `logs/experiments/logiqa2/`，不会写入题库。实验目录按 `<participantId>/<runId>/` 组织，单题记录使用 [JSONL 和原始响应字节流](docs/api.md#实验日志)。
 
 ## 启动复盘页面
 

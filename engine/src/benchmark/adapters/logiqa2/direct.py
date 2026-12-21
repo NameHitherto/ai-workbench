@@ -40,7 +40,7 @@ async def run_direct(
     expected_digest: str | None = None,
 ) -> tuple[LogiQA2State, Path]:
     """Run a fresh graph. No Inspect dependencies, prior messages or grading data."""
-    recorder.write("config.json", config.model_dump())
+    recorder.snapshot("config.json", config.model_dump())
     state: LogiQA2State = {"sample": question, "config": config}
     if templates is not None:
         state["templates"] = templates
@@ -58,7 +58,7 @@ async def run_direct(
             for node, update in part["data"].items():
                 state.update(update or {})
                 if node == "context":
-                    recorder.write("templates.json", state["templates"])
+                    recorder.snapshot("templates.json", state["templates"])
                 if emit:
                     emit(
                         {

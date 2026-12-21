@@ -327,6 +327,19 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
         assert round_["rawResponse"]["data"].encode() == FIRST + env.tail
         assert round_["request"] == json.loads(env.requests[0])
         assert round_["usage"]["doneReason"] == "stop"
+        folder = legacy_cfg.parent / "items" / "7"
+        assert {p.name for p in folder.iterdir()} == {
+            "task.json",
+            "requests.jsonl",
+            "responses.jsonl",
+            "response.raw",
+            "blocks.jsonl",
+        }
+        assert env.requests[0] in (folder / "requests.jsonl").read_bytes()
+        assert (folder / "response.raw").read_bytes() == FIRST + env.tail
+        result = json.loads((folder / "responses.jsonl").read_bytes())
+        assert result["digest"] == data["model"]["digest"]
+        assert result["timing"] == round_["timing"]
 
     assert len(env.requests) == 1
     assert not list(tmp_path.rglob("*.eval"))
@@ -606,9 +619,9 @@ def test_startup_recovers_abandoned_run(env):
     service.store.save_task(run, task)
     run.status = "RUNNING"
     service.store.save_run(run)
-    folder = service.store.item_dir(run, 7) / "rounds" / "001"
-    folder.mkdir(parents=True)
-    (folder / "response.ndjson").write_bytes(FIRST)
+    folder = service.store.item_dir(run, 7)
+    (folder / "requests.jsonl").write_bytes(b'{"round":1,"rawStart":0,"request":{}}\n')
+    (folder / "response.raw").write_bytes(FIRST)
     store = ExperimentStore(env.root, "logiqa2")
     store.recover()
     trace = store.latest_trace()

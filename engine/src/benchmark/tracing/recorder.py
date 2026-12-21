@@ -25,5 +25,17 @@ class Recorder:
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         return cls(root / "raw" / f"{stamp}-{uuid4().hex[:12]}")
 
-    def write(self, name: str, data: dict) -> None:
+    def snapshot(self, name: str, data: dict):
         write_json(self.path / name, data)
+
+    def model(self, details: dict):
+        write_json(self.path / "model.json", details)
+
+    def request(self, content: bytes):
+        write_bytes(self.path / "request.json", content)
+
+    def open_raw(self):
+        return (self.path / "response.ndjson").open("wb", buffering=0)
+
+    def response(self, result: dict):
+        write_json(self.path / "response.json", result)
