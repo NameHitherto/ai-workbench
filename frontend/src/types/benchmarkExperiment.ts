@@ -297,3 +297,23 @@ export interface ExperimentReviewResult {
   disagreements: ReviewDisagreementItem[];
   unresolved: ReviewUnresolvedItem[];
 }
+
+export interface KeyboardTriggerBinding {
+  enabled: boolean;
+  code: string;
+  key: string;
+  label: string;
+}
+
+export interface GamepadTriggerBinding {
+  enabled: boolean;
+  buttonIndex: number;
+  label: string;
+}
+
+export interface TriggerBindingConfig {
+  keyboard: KeyboardTriggerBinding;
+  gamepad: GamepadTriggerBinding;
+}
+
+export type TriggerInputSource = 'keyboard' | 'gamepad';
