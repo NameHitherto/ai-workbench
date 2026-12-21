@@ -111,10 +111,11 @@ function parseSseDataLine(rawLine: string): ExperimentSseEvent | null {
 }
 
 export const benchmarkExperimentApi = {
-  prepareLogiQa2Experiment: () =>
+  prepareLogiQa2Experiment: (participantId: string) =>
     callEngineJson<PreparedExperiment>({
       method: 'POST',
       url: `${LOGIQA2_EXPERIMENTS_BASE}/prepare`,
+      data: { participantId },
       timeout: PREPARE_TIMEOUT_MS,
     }),
 

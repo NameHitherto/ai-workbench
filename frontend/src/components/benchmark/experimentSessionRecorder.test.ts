@@ -25,8 +25,9 @@ import {
 
 function createSamplePreparedExperiment(): PreparedExperiment {
   return {
-    runId: '0123456789abcdef0123456789abcdef',
+    runId: '20261220-215400-01234567',
     benchmark: 'logiqa2',
+    participantId: 'sub-07',
     status: 'READY',
     health: {
       database: 'UP',
@@ -333,7 +334,8 @@ test('时钟对齐记录器：精确记录实验全节点、静默休息按键�
   const manifest: ExperimentManifest = {
     benchmark: 'logiqa2',
     participantId: 'sub-07',
-    runId: '0123456789abcdef0123456789abcdef',
+    runId: '20261220-215400-01234567',
+    participantStartedAt: new Date(originEpoch + 1100).toISOString(),
     status: 'COMPLETED',
     startedAt: new Date(originEpoch + 1000).toISOString(),
     finishedAt: new Date(originEpoch + 20600).toISOString(),

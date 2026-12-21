@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const RUN_ID = '0123456789abcdef0123456789abcdef';
+const RUN_ID = '20261220-215400-01234567';
 const START = `**/engine/api/v1/benchmarks/logiqa2/experiments/${RUN_ID}/start`;
 
 test.beforeEach(async ({ page }) => {
@@ -41,6 +41,7 @@ function buildPreparedExperiment(playback: {
     data: {
       benchmark: 'logiqa2',
       runId: RUN_ID,
+      participantId: 'sub-01',
       status: 'READY',
       health: {
         database: 'UP',
@@ -159,15 +160,21 @@ test('登记必填，保存失败保留输入，重试成功前禁止播放和�
   const input = page.getByLabel('被试 ID', { exact: true });
   const start = page.getByRole('button', { name: '开始实验' });
   const waiting = page.getByLabel('静默等待注视点');
-  await expect(input).toHaveCount(0);
-  await page.getByRole('button', { name: '实验准备' }).click();
-  await expect(start).toBeDisabled();
-  await input.fill('   ');
-  await expect(start).toBeDisabled();
+  const prepare = page.getByRole('button', { name: '实验准备' });
+  await expect(prepare).toBeDisabled();
+  for (const invalid of ['   ', '../sub', 'nul']) {
+    await input.fill(invalid);
+    await expect(prepare).toBeDisabled();
+  }
   await input.fill('  sub-01  ');
+  const request = page.waitForRequest('**/experiments/prepare');
+  await prepare.click();
+  expect((await request).postDataJSON()).toEqual({ participantId: 'sub-01' });
+  await expect(input).toBeDisabled();
+  await expect(start).toBeEnabled();
   await start.click();
   await expect(page.getByRole('alert')).toHaveText('实验记录读写失败');
-  await expect(input).toHaveValue('  sub-01  ');
+  await expect(input).toHaveValue('sub-01');
   await expect(waiting).not.toBeVisible();
   await start.click();
   await expect(input).toBeDisabled();
@@ -248,11 +255,11 @@ test('点击开始实验后，首题及后续每题展示前均先进入 interva
 
   await page.goto('/benchmark/logiqa2?tab=experiment');
 
+  await page.getByLabel('被试 ID', { exact: true }).fill('sub-01');
   await page.getByRole('button', { name: '实验准备' }).click();
   await expect(page.getByText('题前休息准备 (O)')).toBeVisible();
   await expect(page.getByText('0.8 秒')).toBeVisible();
 
-  await page.getByLabel('被试 ID').fill('sub-01');
   startedAt = Date.now();
   await page.getByRole('button', { name: '开始实验' }).click();
 
@@ -355,8 +362,8 @@ test('在首题前的休息准备阶段中断实验时不会发起任何单题�
   );
 
   await page.goto('/benchmark/logiqa2?tab=experiment');
+  await page.getByLabel('被试 ID', { exact: true }).fill('sub-01');
   await page.getByRole('button', { name: '实验准备' }).click();
-  await page.getByLabel('被试 ID').fill('sub-01');
   await page.getByRole('button', { name: '开始实验' }).click();
 
   await expect(page.getByLabel('静默等待注视点')).toBeVisible();
@@ -439,6 +446,7 @@ test('准备就绪后可切换流式输出范式，按固定 token 速率流式�
   );
 
   await page.goto('/benchmark/logiqa2?tab=experiment');
+  await page.getByLabel('被试 ID', { exact: true }).fill('sub-01');
   await page.getByRole('button', { name: '实验准备' }).click();
 
   // 默认选中整块停留范式且默认隐藏响应块等待进度条；切换为流式输出范式并开启等待进度条
@@ -455,7 +463,6 @@ test('准备就绪后可切换流式输出范式，按固定 token 速率流式�
   await expect(page.getByText('打印后等待')).toBeVisible();
   await expect(page.getByText('0.7 秒', { exact: true })).toBeVisible();
 
-  await page.getByLabel('被试 ID').fill('sub-01');
   startedAt = Date.now();
   await page.getByRole('button', { name: '开始实验' }).click();
 

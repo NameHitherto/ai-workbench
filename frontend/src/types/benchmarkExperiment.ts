@@ -53,6 +53,7 @@ export interface LogiQa2PreparedItem extends LogiQa2SnapshotItem {
 }
 
 export interface PreparedExperiment {
+  participantId: string;
   runId: string;
   benchmark: string;
   status: 'READY';
@@ -152,7 +153,8 @@ export interface ExperimentSummary {
 export interface ExperimentManifest {
   benchmark: string;
   runId: string;
-  participantId: string | null;
+  participantId: string;
+  participantStartedAt: string | null;
   status: ExperimentRunStatus;
   startedAt: string;
   finishedAt: string | null;

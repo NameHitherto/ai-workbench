@@ -52,8 +52,7 @@ interface ExperimentPrepareCardProps {
   onToggleBlockWaitProgress: (show: boolean) => void;
   triggerBinding: TriggerBindingConfig;
   onChangeTriggerBinding: (binding: TriggerBindingConfig) => void;
-  participantId: string;
-  onChangeParticipantId: (participantId: string) => void;
+  canRetry: boolean;
   onStartExperiment: () => void;
   onResolveConflictAndRetry: (activeRunId: string) => void;
   onCancelPrepared: (runId: string) => void;
@@ -73,8 +72,7 @@ export default function ExperimentPrepareCard({
   onToggleBlockWaitProgress,
   triggerBinding,
   onChangeTriggerBinding,
-  participantId,
-  onChangeParticipantId,
+  canRetry,
   onStartExperiment,
   onResolveConflictAndRetry,
   onCancelPrepared,
@@ -129,7 +127,7 @@ export default function ExperimentPrepareCard({
           {prepareError.activeRunId && (
             <button
               type="button"
-              disabled={resolvingConflict}
+              disabled={resolvingConflict || !canRetry}
               onClick={() => onResolveConflictAndRetry(prepareError.activeRunId!)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50 transition-colors shadow-sm"
             >
@@ -139,7 +137,7 @@ export default function ExperimentPrepareCard({
                 <RotateCcw className="w-3.5 h-3.5" />
               )}
               <span>
-                结束遗留实验（#{prepareError.activeRunId.slice(0, 8)}）并重新准备
+                结束遗留实验（#{prepareError.activeRunId}）并重新准备
               </span>
             </button>
           )}
@@ -227,28 +225,14 @@ export default function ExperimentPrepareCard({
 
       <div className="space-y-2 pb-5 border-b border-slate-100 dark:border-slate-800">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
-            <span className="inline-flex items-center gap-1.5">
-              <UserRound className="w-4 h-4 text-primary-500" />
-              被试 ID
-              <span className="text-xs font-medium text-rose-600 dark:text-rose-400">必填</span>
-            </span>
-            <input
-              type="text"
-              required
-              autoComplete="off"
-              aria-label="被试 ID"
-              aria-describedby="participant-id-hint"
-              disabled={busy}
-              value={participantId}
-              onChange={(e) => onChangeParticipantId(e.target.value)}
-              placeholder="例如 sub-01"
-              className="w-full sm:w-56 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm font-normal font-mono outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 disabled:opacity-60"
-            />
-          </label>
+          <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+            <UserRound className="w-4 h-4 text-primary-500" />
+            被试 ID
+            <span className="font-mono break-all">{prepared.participantId}</span>
+          </span>
           <button
             type="button"
-            disabled={busy || !participantId.trim() || prepared.items.length === 0}
+            disabled={busy || prepared.items.length === 0}
             onClick={onStartExperiment}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-md shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
           >
@@ -257,8 +241,8 @@ export default function ExperimentPrepareCard({
             <Maximize2 className="w-3.5 h-3.5 opacity-80" />
           </button>
         </div>
-        <p id="participant-id-hint" className="text-xs text-slate-500 dark:text-slate-400">
-          实验开始后无法修改本轮被试 ID。
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          如需修改被试 ID，请先取消本次准备。
         </p>
         {startError && (
           <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{startError}</p>

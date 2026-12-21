@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
-const RUN_ID = 'fedcba9876543210fedcba9876543210';
+const RUN_ID = '20261220-215410-fedcba98';
 const REVIEW_ID = 'abcdef0123456789abcdef0123456789';
 
 function buildPreparedPayload() {
@@ -11,6 +11,7 @@ function buildPreparedPayload() {
     data: {
       benchmark: 'logiqa2',
       runId: RUN_ID,
+      participantId: 'sub-e2e-01',
       status: 'READY',
       health: {
         database: 'UP',
@@ -149,7 +150,8 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
   await page.route('**/engine/api/v1/benchmarks/logiqa2/experiments/prepare', async (route) => {
     const payload = buildPreparedPayload();
     if (++round > 1) {
-      payload.data.runId = '0123456789abcdef0123456789abcdef';
+      payload.data.participantId = 'sub-e2e-02';
+      payload.data.runId = '20261220-215510-01234567';
     }
     await route.fulfill({
       status: 200,
@@ -257,11 +259,11 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
   );
 
   await page.goto('/benchmark/logiqa2?tab=experiment');
+  await page.getByLabel('被试 ID', { exact: true }).fill('sub-e2e-01');
   await page.getByRole('button', { name: '实验准备' }).click();
 
   // 1. 准备界面：填写被试编号，录制键盘触发键 KeyJ，并确认虚拟手柄已连接
   await expect(page.getByText('已连接 1 个手柄')).toBeVisible();
-  await page.getByLabel('被试 ID').fill('sub-e2e-01');
   await expect(page.getByTestId('keyboard-trigger-badge')).toContainText('Space（空格键）');
   await page.getByRole('button', { name: '录制按键' }).click();
   await page.keyboard.press('KeyJ');
@@ -330,10 +332,11 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
   await expect(page.getByTestId('research-export-card')).toBeVisible();
   const previousId = page.getByLabel('本轮被试 ID（只读）');
   await expect(previousId).not.toBeEditable();
-  await page.getByRole('button', { name: '实验准备', exact: true }).click();
   const nextId = page.getByLabel('被试 ID', { exact: true });
   await expect(nextId).toHaveValue('');
   await nextId.fill('sub-e2e-02');
+  await page.getByRole('button', { name: '实验准备', exact: true }).click();
+  await expect(nextId).toBeDisabled();
   await expect(previousId).toHaveValue('sub-e2e-01');
   const downloadPromise = page.waitForEvent('download');
   await page.getByTestId('save-research-json-btn').click();

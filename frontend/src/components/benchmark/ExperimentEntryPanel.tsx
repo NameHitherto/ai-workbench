@@ -6,6 +6,7 @@ import {
   History,
   Loader2,
   Sparkles,
+  UserRound,
 } from 'lucide-react';
 import {
   benchmarkExperimentApi,
@@ -70,13 +71,22 @@ export default function ExperimentEntryPanel() {
   const [latestTrace, setLatestTrace] = useState<ExperimentTrace | null>(null);
   const [traceError, setTraceError] = useState('');
 
+  const id = participantId.trim();
+  const validId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)
+    && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(id);
+  const preparationLocked = preparing || resolvingConflict || Boolean(prepared) || Boolean(activeRun);
+
   const handlePrepare = async () => {
+    if (!validId) return;
     setPreparing(true);
     setPrepareError(null);
     setFinishError('');
     try {
-      const result = await benchmarkExperimentApi.prepareLogiQa2Experiment();
-      setParticipantId('');
+      const result = await benchmarkExperimentApi.prepareLogiQa2Experiment(id);
+      if (result.participantId !== id) {
+        throw new Error('引擎返回的被试 ID 与输入不一致');
+      }
+      setParticipantId(result.participantId);
       setStartError('');
       setPrepared(result);
     } catch (err) {
@@ -159,8 +169,7 @@ export default function ExperimentEntryPanel() {
   };
 
   const handleStartExperiment = async () => {
-    const id = participantId.trim();
-    if (!prepared || !id || starting || cancellingPrepared) {
+    if (!prepared || starting || cancellingPrepared) {
       return;
     }
     setStarting(true);
@@ -170,8 +179,8 @@ export default function ExperimentEntryPanel() {
       ? document.documentElement.requestFullscreen?.().catch(() => undefined)
       : undefined;
     try {
-      const started = await benchmarkExperimentApi.startLogiQa2Experiment(prepared.runId, id);
-      if (started.runId !== prepared.runId || started.participantId !== id) {
+      const started = await benchmarkExperimentApi.startLogiQa2Experiment(prepared.runId, prepared.participantId);
+      if (started.runId !== prepared.runId || started.participantId !== prepared.participantId) {
         throw new Error('引擎返回的实验或被试 ID 不一致，请核对后重试');
       }
       reviewRequestSeqRef.current += 1;
@@ -208,6 +217,7 @@ export default function ExperimentEntryPanel() {
     errorMessage?: string,
   ) => {
     setActiveRun(null);
+    setParticipantId('');
     setLastManifest(manifest);
     setLastSession(session);
     if (errorMessage) {
@@ -251,9 +261,26 @@ export default function ExperimentEntryPanel() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+            <UserRound className="w-4 h-4 text-primary-500" />
+            被试 ID
+            <input
+              type="text"
+              required
+              autoComplete="off"
+              aria-label="被试 ID"
+              aria-invalid={Boolean(id) && !validId}
+              aria-describedby={id && !validId ? 'participant-id-error' : undefined}
+              disabled={preparationLocked}
+              value={participantId}
+              onChange={(event) => setParticipantId(event.target.value)}
+              placeholder="例如 sub-01"
+              className="w-40 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 font-normal font-mono outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 disabled:opacity-70"
+            />
+          </label>
           <button
             type="button"
-            disabled={preparing || resolvingConflict || Boolean(prepared) || Boolean(activeRun)}
+            disabled={preparationLocked || !validId}
             onClick={() => void handlePrepare()}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary-600 hover:bg-primary-700 text-white shadow-sm shadow-primary-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
@@ -279,6 +306,11 @@ export default function ExperimentEntryPanel() {
             <span>{loadingTrace ? '正在加载轨迹…' : '查询上次运行轨迹'}</span>
           </button>
         </div>
+        {id && !validId && (
+          <p id="participant-id-error" role="alert" className="w-full text-sm text-rose-600 dark:text-rose-400">
+            被试 ID 限 1–64 位英文字母、数字、短横线或下划线，以字母或数字开头，不能使用系统保留名。
+          </p>
+        )}
       </div>
 
       {/* 实验准备状态 / 结果可视化 */}
@@ -296,11 +328,7 @@ export default function ExperimentEntryPanel() {
         onToggleBlockWaitProgress={setShowBlockWaitProgress}
         triggerBinding={triggerBinding}
         onChangeTriggerBinding={setTriggerBinding}
-        participantId={participantId}
-        onChangeParticipantId={(value) => {
-          setParticipantId(value);
-          setStartError('');
-        }}
+        canRetry={validId}
         onStartExperiment={handleStartExperiment}
         onResolveConflictAndRetry={(runId) => void handleResolveConflictAndRetry(runId)}
         onCancelPrepared={(runId) => void handleCancelPrepared(runId)}
@@ -324,7 +352,7 @@ export default function ExperimentEntryPanel() {
                   实验已结束（{manifestStatusMeta.label}）
                 </span>
                 <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                  runId: {lastManifest.runId.slice(0, 12)}… · 耗时{' '}
+                  runId: {lastManifest.runId} · 耗时{' '}
                   {formatDurationMs(lastManifest.elapsedMs)}
                 </span>
               </div>

@@ -1437,7 +1437,7 @@ export function buildResearchExportFilename(
     pad(now.getMinutes()),
     pad(now.getSeconds()),
   ].join('');
-  const runPrefix = runId.slice(0, 8) || 'run';
+  const runSuffix = runId.slice(-8) || 'run';
   const subjectPart = safeParticipant ? `${safeParticipant}_` : '';
-  return `logiqa2_study_${subjectPart}${runPrefix}_${stamp}.json`;
+  return `logiqa2_study_${subjectPart}${runSuffix}_${stamp}.json`;
 }
