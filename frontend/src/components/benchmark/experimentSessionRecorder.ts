@@ -1425,7 +1425,7 @@ export function buildResearchExportFilename(
 ): string {
   const safeParticipant = (participantId ?? '')
     .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
     .replace(/^-+|-+$/g, '');
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp = [

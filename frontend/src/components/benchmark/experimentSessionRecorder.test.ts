@@ -441,4 +441,5 @@ test('时钟对齐记录器：精确记录实验全节点、静默休息按键�
     new Date(2026, 11, 20, 21, 55, 9),
   );
   assert.equal(fileName, 'logiqa2_study_sub-07_01234567_20261220-215509.json');
+  assert.match(buildResearchExportFilename(session.runId, '被试/007'), /^logiqa2_study_被试-007_/);
 });
