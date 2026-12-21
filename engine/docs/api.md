@@ -118,6 +118,8 @@ post_stream_wait_seconds = 2
 
 ### 3. POST /engine/api/v1/benchmarks/logiqa2/experiments/{runId}/items/{itemId}/execute
 
+所有客户端都必须先完成本轮 `start`。未登记时直接执行返回 HTTP 409，不建立事件流，也不发起推理。题目执行后恢复为 `READY`，本轮剩余题目无需重复登记。
+
 响应为 `text/event-stream`。前端使用 POST fetch 或现有 `streamSse`，将每条 `data:` 解析成单个 JSON 对象。数据采用 UTF-8，每个事件以空行结束。10 秒无业务数据时发送 `: heartbeat` 注释，忽略即可。处理 HTTP 错误后再开始读流。
 
 ```text

@@ -8,6 +8,8 @@
 
 服务以 `/engine/api/v1/benchmarks/{benchmark}/experiments` 为实验入口，目前仅注册 `logiqa2`。默认读取 `configs/logiqa2/experiment.toml`，可用 `--config` 指定另一份 LogiQA2 配置。前端通过 Vite 或 Nginx 同源代理访问，配置和启动方式见[同源代理](docs/api.md#前端同源代理)。
 
+实验准备就绪后，调用 `POST /{runId}/start` 提交必填的 `participantId`，成功后才能逐题执行。编号保存在本轮 `manifest.json`，开始后不可修改，同一被试可以参加多轮实验。题库仍为只读，CLI 单题推理和 Inspect 评分无需提供被试 ID。
+
 结束实验后可调用[结果复核接口](docs/api.md#结果复核)，提交每道成功执行的题目 ID 和被试对模型正误的判断。引擎会另起本机 Ollama 对话提取回答中的选项，按标准答案判分，返回异议和无法判定的题目。原始答题提示词、播放过程和 CLI 的 Inspect 评分均不受影响。
 
 ## 模型输出分块

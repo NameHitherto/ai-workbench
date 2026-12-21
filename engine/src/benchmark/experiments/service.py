@@ -164,6 +164,8 @@ class ExperimentService:
         if self.transition.locked():
             raise ExperimentError(409, "实验状态正在切换")
         active = self._require_active(run_id)
+        if not active.run.participant_id:
+            raise ExperimentError(409, "请先登记被试 ID 并开始实验")
         if active.run.status != "READY":
             raise ExperimentError(409, "已有题目正在执行")
         if item_id not in active.item_ids:

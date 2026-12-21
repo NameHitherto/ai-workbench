@@ -177,6 +177,8 @@ def test_start_requires_id_and_locks_it_per_run(env):
             response = client.post(prefix + "/start", json=body)
             assert response.status_code == 422
             assert "participantId" in response.json()["message"]
+        assert client.post(prefix + "/items/7/execute").status_code == 409
+        assert not env.requests
         start(client, run_id)
         start(client, run_id)
         change = client.post(prefix + "/start", json={"participantId": "sub-02"})
@@ -199,6 +201,8 @@ def test_start_storage_failure_keeps_run_unbound(env, monkeypatch):
             patch.setattr(ExperimentStore, "save_run", fail_save)
             res = client.post(prefix + "/start", json={"participantId": "sub-02"})
             assert res.status_code == 500
+        assert client.post(prefix + "/items/7/execute").status_code == 409
+        assert not env.requests
         start(client, run_id)
 
 
