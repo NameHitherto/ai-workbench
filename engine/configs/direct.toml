@@ -4,9 +4,13 @@ prompt = "logiqa2"
 
 [model]
 name = "qwen3:14b"
-temperature = 0.0
+# Qwen3 思考模式采样参数，见 https://huggingface.co/Qwen/Qwen3-14B#best-practices
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+min_p = 0.0
 seed = 42
-# 思考和正文共用生成预算，给 qwen3.5:9b 留出输出最终选项的空间。
+# 思考和正文共用生成预算。
 num_predict = 12288
 # 省略 think 时使用模型默认值。仅填写 benchmark models 列出的布尔值或字符串。
 # think = true
