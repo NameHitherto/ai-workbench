@@ -9,6 +9,13 @@ function httpProxy(target: string, message: string): ProxyOptions {
     // 保留浏览器的 Host，与 Origin 一致。转发引擎请求时也要保留完整路径。
     changeOrigin: false,
     configure(proxy) {
+      proxy.on('proxyRes', (response, request) => {
+        if (request.url?.startsWith('/engine/')) {
+          // 上游连接由代理独立关闭，浏览器连接沿用客户端自己的持久连接策略。
+          delete response.headers.connection;
+          delete response.headers['keep-alive'];
+        }
+      });
       proxy.on('error', (_error, _request, response) => {
         if (!response || !('writeHead' in response) || response.headersSent || response.writableEnded) return;
         response.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
