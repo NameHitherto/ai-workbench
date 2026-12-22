@@ -270,65 +270,9 @@ export const ATTRIBUTION_REASON_OPTIONS: ReadonlyArray<AttributionOptionMeta> = 
     impliesMindWandering: true,
   },
   {
-    value: 'misled_by_model',
-    label: '被模型推理思路误导',
-    description: '认真阅读了模型输出，但被模型表面合理的错误论证说服',
-    applicableTo: ['missed_error'],
-    impliesMindWandering: false,
-  },
-  {
     value: 'question_difficulty',
     label: '题目本身推理困难 / 理解偏差',
     description: '对该题逻辑关系判断不一致，并非因为注意力游离',
-    applicableTo: ['missed_error', 'flagged_correct'],
-    impliesMindWandering: false,
-  },
-  {
-    value: 'insufficient_reading_time',
-    label: '呈现节奏较快未读完',
-    description: '题目或响应块停留时间不足，未来得及完成核验',
-    applicableTo: ['missed_error', 'flagged_correct'],
-    impliesMindWandering: false,
-  },
-  {
-    value: 'forgot_or_late_trigger',
-    label: '已察觉异常但漏按 / 延迟按下触发键',
-    description: '实验时发现了问题，但在切换到下一阶段前未能及时按下触发键',
-    applicableTo: ['missed_error'],
-    impliesMindWandering: false,
-  },
-  {
-    value: 'model_reasoning_flaw',
-    label: '模型中间推理有瑕疵（最终答案碰巧正确）',
-    description: '模型提取出的最终选项虽与标准答案一致，但推导步骤存在逻辑漏洞',
-    applicableTo: ['flagged_correct'],
-    impliesMindWandering: false,
-  },
-  {
-    value: 'participant_misjudgment',
-    label: '实验时自身瞬时判断有误',
-    description: '专注阅读了内容，但当时对选项真假做出了错误判断',
-    applicableTo: ['flagged_correct'],
-    impliesMindWandering: false,
-  },
-  {
-    value: 'accidental_trigger',
-    label: '误触触发键',
-    description: '手指误碰键盘或手柄按键，本意并非质疑该题',
-    applicableTo: ['flagged_correct'],
-    impliesMindWandering: false,
-  },
-  {
-    value: 'extraction_mismatch',
-    label: '提取答案与模型正文表述不一致',
-    description: '模型正文实际表达存疑或模糊，自动提取出的选项未能反映正文问题',
-    applicableTo: ['missed_error', 'flagged_correct'],
-    impliesMindWandering: false,
-  },
-  {
-    value: 'other',
-    label: '其他原因（在备注中说明）',
-    description: '不属于以上分类的其他主观或环境因素',
     applicableTo: ['missed_error', 'flagged_correct'],
     impliesMindWandering: false,
   },
@@ -352,20 +296,12 @@ export function getInitialDisagreementAttribution(
   attributionReason: DisagreementAttributionReason;
 } {
   const disagreementType = getDisagreementType(disagreement);
-  if (disagreementType === 'missed_error') {
-    if (retestCorrect) {
-      return {
-        disagreementType,
-        autoMindWanderingCandidate: true,
-        confirmedMindWandering: true,
-        attributionReason: 'mind_wandering',
-      };
-    }
+  if (disagreementType === 'missed_error' && retestCorrect) {
     return {
       disagreementType,
-      autoMindWanderingCandidate: false,
-      confirmedMindWandering: false,
-      attributionReason: 'question_difficulty',
+      autoMindWanderingCandidate: true,
+      confirmedMindWandering: true,
+      attributionReason: 'mind_wandering',
     };
   }
 
@@ -373,7 +309,7 @@ export function getInitialDisagreementAttribution(
     disagreementType,
     autoMindWanderingCandidate: false,
     confirmedMindWandering: false,
-    attributionReason: retestCorrect ? 'model_reasoning_flaw' : 'participant_misjudgment',
+    attributionReason: 'question_difficulty',
   };
 }
 

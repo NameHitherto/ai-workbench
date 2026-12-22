@@ -289,9 +289,14 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
   });
   await expect(page.getByText('标记不认可')).not.toBeVisible();
 
-  // 3. 实验自动完成并发起复核请求
-  await expect(page.getByText('实验已结束（已完成）')).toBeVisible({ timeout: 6000 });
-  await expect(page.getByTestId('disagreement-review-wizard')).toBeVisible({ timeout: 3000 });
+  // 3. 实验自动完成并无缝进入全屏线性复核流程，不展示多余的头部统计与未决横幅
+  const reviewOverlay = page.getByTestId('review-fullscreen-overlay');
+  await expect(reviewOverlay).toBeVisible({ timeout: 6000 });
+  await expect(reviewOverlay.getByTestId('disagreement-review-wizard')).toBeVisible({
+    timeout: 3000,
+  });
+  await expect(reviewOverlay.getByText('实验结果复核与走神评估')).toHaveCount(0);
+  await expect(reviewOverlay.getByText(/完成题数/)).toHaveCount(0);
 
   expect(submittedReviewBody).toEqual({
     items: [
@@ -300,35 +305,55 @@ test('录制键盘触发键与模拟手柄触发键 -> 实验结束自动复核 
     ],
   });
 
-  // 4. 复核第 101 题：第一步隐藏标准答案与模型输出，被试盲答正确选项 B（乙到场了）
-  const blindStep1 = page.getByTestId('blind-retest-step');
+  // 4. 复核第 101 题：第一步隐藏标准答案、模型输出及所有元信息标签，被试盲答正确选项 B（乙到场了）
+  const blindStep1 = reviewOverlay.getByTestId('blind-retest-step');
   await expect(blindStep1).toBeVisible();
-  await expect(page.getByText('模型答错', { exact: true })).not.toBeVisible();
-  await expect(page.getByText('标准答案', { exact: true })).not.toBeVisible();
-  await expect(page.getByText('模型提取答案', { exact: true })).not.toBeVisible();
-  await expect(page.getByText('第101题模型错误结论：选A')).not.toBeVisible();
+  await expect(reviewOverlay.getByText(/复核条目/)).toHaveCount(0);
+  await expect(reviewOverlay.getByText(/题目 ID:/)).toHaveCount(0);
+  await expect(reviewOverlay.getByText(/实验期间：/)).toHaveCount(0);
+  await expect(reviewOverlay.getByText('模型答错', { exact: true })).toHaveCount(0);
+  await expect(reviewOverlay.getByText('标准答案', { exact: true })).toHaveCount(0);
+  await expect(reviewOverlay.getByText('模型提取答案', { exact: true })).toHaveCount(0);
+  await expect(reviewOverlay.getByText('第101题模型错误结论：选A')).toHaveCount(0);
 
   await blindStep1.getByRole('radio', { name: /乙到场了/ }).click();
-  await page.getByRole('button', { name: '提交重答并揭晓答案对比' }).click();
+  await reviewOverlay.getByRole('button', { name: '提交重答并揭晓答案对比' }).click();
 
-  // 第二步揭晓答案并自动高亮判定为走神，勾选“响应块 #2”细化走神时段
-  await expect(page.getByTestId('auto-mind-wandering-banner')).toBeVisible();
-  await expect(page.getByText('模型答错')).toBeVisible();
-  await expect(page.getByText('重答正确')).toBeVisible();
-  await page.getByLabel(/响应块 #2/).check();
-  await page.getByPlaceholder(/可记录被试口头反馈/).fill('阅读结论块时注意力走神');
-  await page.getByRole('button', { name: '确认本题评价，进入下一题' }).click();
+  // 第二步揭晓精简后的高亮选项与归因表单（已移除自动走神横幅与四维对比卡片），默认勾选走神并细化“响应块 #2”
+  await expect(reviewOverlay.getByTestId('review-evaluation-step')).toBeVisible();
+  await expect(reviewOverlay.getByTestId('auto-mind-wandering-banner')).toHaveCount(0);
+  await expect(reviewOverlay.getByText('模型提取答案')).toHaveCount(0);
+  await expect(reviewOverlay.getByText('实验期间被试反馈')).toHaveCount(0);
+  await expect(reviewOverlay.getByText('本次盲答结果')).toHaveCount(0);
+  await expect(reviewOverlay.getByText('标准答案', { exact: true })).toBeVisible();
+  await expect(reviewOverlay.getByText('模型答案', { exact: true })).toBeVisible();
+  await expect(reviewOverlay.getByText('你的重答', { exact: true })).toBeVisible();
+  await expect(reviewOverlay.getByRole('button', { name: /走神 \/ 注意力游离/ })).toBeVisible();
+  await expect(
+    reviewOverlay.getByRole('button', { name: /题目本身推理困难 \/ 理解偏差/ }),
+  ).toBeVisible();
+  await expect(reviewOverlay.getByText('被模型推理思路误导')).toHaveCount(0);
+  await expect(reviewOverlay.getByText('呈现节奏较快未读完')).toHaveCount(0);
+  await reviewOverlay.getByLabel(/响应块 #2/).check();
+  await reviewOverlay.getByPlaceholder(/可记录被试口头反馈/).fill('阅读结论块时注意力走神');
+  await reviewOverlay.getByRole('button', { name: '确认本题评价，进入下一题' }).click();
 
   // 5. 复核第 102 题（NLI）：盲答选择 entailed，确认默认归因“模型中间推理有瑕疵”并完成全部复核
-  const blindStep2 = page.getByTestId('blind-retest-step');
+  const blindStep2 = reviewOverlay.getByTestId('blind-retest-step');
   await expect(blindStep2).toContainText('Second item: If Bob is a logician');
   await blindStep2.getByRole('radio', { name: /^A\s+entailed$/ }).click();
-  await page.getByRole('button', { name: '提交重答并揭晓答案对比' }).click();
+  await reviewOverlay.getByRole('button', { name: '提交重答并揭晓答案对比' }).click();
 
-  await expect(page.getByTestId('auto-mind-wandering-banner')).not.toBeVisible();
-  await page.getByRole('button', { name: '完成全部复核' }).click();
+  await expect(reviewOverlay.getByTestId('review-evaluation-step')).toBeVisible();
+  await reviewOverlay.getByRole('button', { name: '完成全部复核' }).click();
 
-  // 6. 下一轮输入不能改变上一轮的编号、文件名或导出内容。
+  // 6. 阶段 3 在全屏线性流程内仅展示数据导出卡片（已移除绿色复核小结横幅），返回控制台后仍保留只读导出与轮次隔离
+  await expect(reviewOverlay.getByTestId('research-export-card')).toBeVisible();
+  await expect(reviewOverlay.getByText(/已完成全部/)).toHaveCount(0);
+  await reviewOverlay.getByTestId('exit-review-overlay-btn').click();
+  await expect(reviewOverlay).toHaveCount(0);
+
+  await expect(page.getByText('实验已结束（已完成）')).toBeVisible();
   await expect(page.getByTestId('research-export-card')).toBeVisible();
   const previousId = page.getByLabel('本轮被试 ID（只读）');
   await expect(previousId).not.toBeEditable();

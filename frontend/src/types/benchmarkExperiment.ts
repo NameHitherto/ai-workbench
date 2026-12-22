@@ -484,17 +484,7 @@ export interface CapturedExperimentSession {
 
 export type DisagreementType = 'missed_error' | 'flagged_correct';
 
-export type DisagreementAttributionReason =
-  | 'mind_wandering'
-  | 'misled_by_model'
-  | 'question_difficulty'
-  | 'insufficient_reading_time'
-  | 'forgot_or_late_trigger'
-  | 'model_reasoning_flaw'
-  | 'participant_misjudgment'
-  | 'accidental_trigger'
-  | 'extraction_mismatch'
-  | 'other';
+export type DisagreementAttributionReason = 'mind_wandering' | 'question_difficulty';
 
 export interface MindWanderingSubStageSelection {
   stageType: 'question_center' | 'response_block';

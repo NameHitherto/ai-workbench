@@ -290,12 +290,16 @@ test('点击开始实验后，首题及后续每题展示前均先进入 interva
 
   await expect(page.getByText('题目 102 推理结论')).toBeVisible({ timeout: 3000 });
 
-  // 末题结束后直接收尾，不再追加尾段静默
-  await expect(page.getByText('实验已结束（已完成）')).toBeVisible({ timeout: 5000 });
+  // 末题结束后直接收尾并进入全屏线性复核导出页，不再追加尾段静默
+  const reviewOverlay = page.getByTestId('review-fullscreen-overlay');
+  await expect(reviewOverlay).toBeVisible({ timeout: 5000 });
+  await expect(reviewOverlay.getByTestId('research-export-card')).toBeVisible({ timeout: 3000 });
   expect(finishedAt).toBeGreaterThan(0);
   // 末题发起到结束仅经历首题同等任务时长(0.6s + 0.7s = 1.3s)，不应包含额外 0.8s 尾段休息
   const lastItemToFinishMs = finishedAt - startedAt - executedAt[1].elapsedMs;
   expect(lastItemToFinishMs).toBeLessThan(1900);
+  await reviewOverlay.getByTestId('exit-review-overlay-btn').click();
+  await expect(page.getByText('实验已结束（已完成）')).toBeVisible();
 });
 
 test('在首题前的休息准备阶段中断实验时不会发起任何单题推理', async ({ page }) => {
@@ -479,9 +483,12 @@ test('准备就绪后可切换流式输出范式，按固定 token 速率流式�
   await expect(waitingCard).toContainText('一二三四五六七八');
   await expect(page.getByTestId('block-wait-progress')).toHaveClass(/opacity-100/);
 
-  // 第二题正常流式输出并完成收尾
+  // 第二题正常流式输出并完成收尾，无缝进入全屏线性复核阶段
   await expect(page.getByText('第二题流式结论')).toBeVisible({ timeout: 4000 });
-  await expect(page.getByText('实验已结束（已完成）')).toBeVisible({ timeout: 5000 });
+  const reviewOverlay = page.getByTestId('review-fullscreen-overlay');
+  await expect(reviewOverlay).toBeVisible({ timeout: 5000 });
+  await reviewOverlay.getByTestId('exit-review-overlay-btn').click();
+  await expect(page.getByText('实验已结束（已完成）')).toBeVisible();
 
   const totalElapsedMs = finishedAt - startedAt;
   expect(totalElapsedMs).toBeGreaterThanOrEqual(3600);

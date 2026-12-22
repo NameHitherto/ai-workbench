@@ -9,6 +9,7 @@ import type {
   PreparedExperiment,
 } from '../../types/benchmarkExperiment.ts';
 import {
+  ATTRIBUTION_REASON_OPTIONS,
   buildMindWanderingIntervals,
   buildResearchExportFilename,
   buildResearchExportPayload,
@@ -140,7 +141,12 @@ test('MRC 与 NLI 盲答正误判定与默认走神归因规则', () => {
   assert.equal(autoMw.confirmedMindWandering, true);
   assert.equal(autoMw.attributionReason, 'mind_wandering');
 
-  // 模型答对、被试按下触发键(participantCorrect=false)，盲答答对 -> 默认归因模型中间推理瑕疵
+  assert.deepEqual(
+    ATTRIBUTION_REASON_OPTIONS.map((item) => item.value),
+    ['mind_wandering', 'question_difficulty'],
+  );
+
+  // 模型答对、被试按下触发键(participantCorrect=false)，盲答答对 -> 默认归因题目理解偏差
   const flagged = getInitialDisagreementAttribution(
     {
       itemId: 102,
@@ -157,7 +163,7 @@ test('MRC 与 NLI 盲答正误判定与默认走神归因规则', () => {
   assert.equal(flagged.disagreementType, 'flagged_correct');
   assert.equal(flagged.autoMindWanderingCandidate, false);
   assert.equal(flagged.confirmedMindWandering, false);
-  assert.equal(flagged.attributionReason, 'model_reasoning_flaw');
+  assert.equal(flagged.attributionReason, 'question_difficulty');
 });
 
 test('时钟对齐记录器：精确记录实验全节点、静默休息按键隔离、题内锁定不认可及研究 JSON 走神时间段导出', () => {

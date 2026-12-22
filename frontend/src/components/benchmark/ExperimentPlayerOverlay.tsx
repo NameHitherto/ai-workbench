@@ -26,6 +26,7 @@ import {
   tokenizeForSimulatedStream,
 } from './experimentHelpers';
 import {
+  buildReviewRequestItems,
   DEFAULT_TRIGGER_BINDING,
   ExperimentSessionRecorder,
   type TriggerPressInput,
@@ -624,7 +625,13 @@ export default function ExperimentPlayerOverlay({
         finishError = err instanceof Error ? err.message : '调用结束实验接口失败';
       }
       const capturedSession = recorder.finalize(manifest);
-      await exitFullscreenSafe();
+      const willEnterLinearReview =
+        Boolean(manifest) &&
+        !finishError &&
+        buildReviewRequestItems(capturedSession).length > 0;
+      if (!willEnterLinearReview) {
+        await exitFullscreenSafe();
+      }
       onFinishedRef.current(manifest, capturedSession, finishError);
     };
 

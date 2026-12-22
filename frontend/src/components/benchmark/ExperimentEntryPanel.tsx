@@ -65,6 +65,7 @@ export default function ExperimentEntryPanel() {
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewResult, setReviewResult] = useState<ExperimentReviewResult | null>(null);
   const [reviewError, setReviewError] = useState('');
+  const [reviewOverlayOpen, setReviewOverlayOpen] = useState(false);
   const reviewRequestSeqRef = useRef(0);
 
   const [loadingTrace, setLoadingTrace] = useState(false);
@@ -189,6 +190,7 @@ export default function ExperimentEntryPanel() {
       setReviewLoading(false);
       setReviewResult(null);
       setReviewError('');
+      setReviewOverlayOpen(false);
       setFinishError('');
       setActiveRun({
         experiment: prepared,
@@ -221,12 +223,24 @@ export default function ExperimentEntryPanel() {
     setLastManifest(manifest);
     setLastSession(session);
     if (errorMessage) {
+      setReviewOverlayOpen(false);
       setFinishError(errorMessage);
       return;
     }
-    if (manifest) {
+    const hasReviewableItems = buildReviewRequestItems(session).length > 0;
+    if (manifest && hasReviewableItems) {
+      setReviewOverlayOpen(true);
       void runExperimentReview(session);
+    } else {
+      setReviewOverlayOpen(false);
     }
+  };
+
+  const handleReenterReviewFullscreen = () => {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      void document.documentElement.requestFullscreen().catch(() => undefined);
+    }
+    setReviewOverlayOpen(true);
   };
 
   const handleLoadLatestTrace = async () => {
@@ -377,13 +391,16 @@ export default function ExperimentEntryPanel() {
         </div>
       )}
 
-      {/* 实验后异议复核向导、走神时间段评估与学术研究文件保存面板 */}
+      {/* 实验后线性全屏复核流程（结束后返回控制台仍保留研究数据保存面板） */}
       {lastSession && (
         <ExperimentReviewPanel
           session={lastSession}
           reviewLoading={reviewLoading}
           reviewResult={reviewResult}
           reviewError={reviewError}
+          fullscreenOpen={reviewOverlayOpen}
+          onExitFullscreen={() => setReviewOverlayOpen(false)}
+          onReenterFullscreen={handleReenterReviewFullscreen}
           onRetryReview={() => void runExperimentReview(lastSession)}
         />
       )}
