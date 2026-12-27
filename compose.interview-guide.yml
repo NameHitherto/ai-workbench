@@ -5,6 +5,27 @@ services:
       file: docker/dataset.yml
       service: postgres
 
+  guide-grants:
+    extends:
+      file: docker/dataset.yml
+      service: grants
+    depends_on:
+      app:
+        condition: service_started
+    # Only this entry point runs Flyway. Check each time in a fresh transaction.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for attempt in $$(seq 1 90); do
+          ready=$$(psql -XAtqc "SELECT to_regclass('public.benchmark_item') IS NOT NULL AND to_regclass('public.benchmark_dataset') IS NOT NULL")
+          if [ "$$ready" = t ]; then
+            exec psql -Xq -v ON_ERROR_STOP=1 -f /reader.sql
+          fi
+          sleep 2
+        done
+        echo "Timed out waiting for dataset migrations" >&2
+        exit 1
+
   redis:
     image: redis:7
     ports:
@@ -97,7 +118,10 @@ services:
   frontend:
     build: ./interview-guide/frontend
     depends_on:
-      - app
+      app:
+        condition: service_started
+      guide-grants:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:80:80"
 

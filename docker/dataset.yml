@@ -17,3 +17,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  grants:
+    image: pgvector/pgvector:pg16
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [dataset]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: interview_guide
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      BENCHMARK_READER_PASSWORD: ${BENCHMARK_READER_PASSWORD:?Set BENCHMARK_READER_PASSWORD}
+    volumes:
+      - ../scripts/reader.sql:/reader.sql:ro
+    entrypoint: ["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "/reader.sql"]

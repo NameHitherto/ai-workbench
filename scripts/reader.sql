@@ -1,4 +1,13 @@
+\getenv reader_password BENCHMARK_READER_PASSWORD
+SELECT :'reader_password' ~ '^[0-9a-fA-F]{32,128}$' AS valid_password \gset
+\if :valid_password
+\else
+DO $$ BEGIN RAISE EXCEPTION 'BENCHMARK_READER_PASSWORD must be 32-128 hex characters'; END $$;
+\endif
+
 BEGIN;
+-- Serialize role creation when both entry points start at the same time.
+DO $$ BEGIN PERFORM pg_advisory_xact_lock(hashtext('interview_guide.benchmark_reader')); END $$;
 SELECT 'CREATE ROLE benchmark_reader LOGIN' WHERE NOT EXISTS
   (SELECT FROM pg_roles WHERE rolname = 'benchmark_reader') \gexec
 ALTER ROLE benchmark_reader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
