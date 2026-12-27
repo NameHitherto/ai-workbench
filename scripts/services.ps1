@@ -46,7 +46,10 @@ try {
       try {
         $health = Invoke-RestMethod 'http://127.0.0.1:8080/actuator/health/liveness' -TimeoutSec 2
         if ($health.status -eq 'UP') { $ready = $true; break }
-      } catch { Start-Sleep -Seconds 2 }
+      } catch {
+        Write-Verbose $_.Exception.Message
+      }
+      Start-Sleep -Seconds 2
     }
     if (!$ready) { throw 'Platform not ready. Inspect logs before granting dataset access.' }
     Grant-DatasetReader
