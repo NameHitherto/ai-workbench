@@ -1,0 +1,9 @@
+# 仅声明服务。通过根目录 scripts/services.ps1 启动。
+services:
+  engine:
+    build: .
+    volumes:
+      - ./logs:/opt/benchmark/logs
+  frontend:
+    build: ./frontend
+    depends_on: [engine]

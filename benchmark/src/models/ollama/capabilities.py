@@ -1,11 +1,15 @@
+import os
 from urllib.parse import urlsplit
 
 
 def local_url(url: str) -> str:
     parsed = urlsplit(url)
+    allowed = {"localhost", "127.0.0.1", "::1"}
+    if os.getenv("BENCHMARK_DOCKER") == "1":
+        allowed.add("host.docker.internal")
     if (
         parsed.scheme != "http"
-        or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
+        or parsed.hostname not in allowed
         or parsed.username is not None
         or parsed.path not in {"", "/"}
         or parsed.query

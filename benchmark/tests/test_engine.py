@@ -218,3 +218,14 @@ def test_nli_labels():
     assert extract("Answer: B", options, "NLI") == "not entailed"
     assert extract("entailed", options, "NLI") == "entailed"
     assert extract("A\nnot entailed", options, "NLI") is None
+
+
+def test_container_ollama_gateway_is_opt_in(monkeypatch):
+    gateway = "http://host.docker.internal:11434"
+    monkeypatch.delenv("BENCHMARK_DOCKER", raising=False)
+    with pytest.raises(ValueError):
+        Ollama(gateway)
+    monkeypatch.setenv("BENCHMARK_DOCKER", "1")
+    assert Ollama(gateway).url == gateway
+    with pytest.raises(ValueError):
+        Ollama("http://host.docker.internal.example.com:11434")

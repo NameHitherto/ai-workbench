@@ -19,14 +19,7 @@ uv run benchmark serve --config configs/logiqa2/experiment.toml
 
 ### 前端同源代理
 
-页面使用相对路径 `/engine/api/v1/benchmarks/logiqa2/experiments/prepare` 等调用引擎，无需拼接 Java 的 `VITE_API_BASE_URL`。两个代理均保留完整路径和浏览器的 Host。`/api` 和 `/ws` 仍转发给 Java。
-
-| 环境 | `/benchmark/` 目标 | 配置 |
-| --- | --- | --- |
-| Vite 开发服务器 | `http://127.0.0.1:8001` | 可用 `VITE_ENGINE_PROXY_TARGET` 覆盖，值只含协议、主机和端口 |
-| Compose 的 Nginx | `http://host.docker.internal:8001` | 引擎在宿主机单独启动，Nginx 关闭代理缓冲以实时发送 SSE |
-
-使用 Docker Desktop 时先保持引擎默认监听地址。Linux 上 Compose 将 `host.docker.internal` 映射到宿主机网关，如容器无法访问回环地址，可用 `uv run benchmark serve --host <宿主机网关地址>` 监听对应接口。引擎没有用户鉴权，前端代理也可访问题目和轨迹，请仅向可信网络开放。
+实验前端独立运行，使用相对路径 /engine/api/v1。开发时在 frontend 运行 pnpm run dev，Vite 默认将 /engine/ 转发到 http://127.0.0.1:8001，可用 BENCHMARK_API_URL 覆盖。Docker 下 Nginx 将该路径转发到 engine:8001，保留 Host 并关闭缓冲。前端仅向本机开放 5174 端口。
 
 ### 实验配置
 

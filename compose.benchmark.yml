@@ -1,0 +1,32 @@
+name: awb-benchmark
+services:
+  engine:
+    build: ./benchmark
+    environment:
+      BENCHMARK_DOCKER: "1"
+      BENCHMARK_DATABASE_URL: postgresql://benchmark_reader:${BENCHMARK_READER_PASSWORD:?Set BENCHMARK_READER_PASSWORD}@postgres:5432/interview_guide
+      BENCHMARK_OLLAMA_BASE_URL: http://host.docker.internal:11434
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ./benchmark/logs:/opt/benchmark/logs
+      - ./benchmark/configs:/opt/benchmark/configs:ro
+      - ./benchmark/prompts:/opt/benchmark/prompts:ro
+    networks: [default, dataset]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/openapi.json')"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+  frontend:
+    build: ./benchmark/frontend
+    depends_on:
+      engine:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5174:80"
+
+networks:
+  dataset:
+    external: true
+    name: awb-dataset
