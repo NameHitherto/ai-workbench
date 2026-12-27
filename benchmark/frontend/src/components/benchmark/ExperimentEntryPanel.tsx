@@ -1,0 +1,432 @@
+import { useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  FlaskConical,
+  History,
+  Loader2,
+  Sparkles,
+  UserRound,
+} from 'lucide-react';
+import {
+  benchmarkExperimentApi,
+  EngineApiError,
+} from '../../api/benchmarkExperiment';
+import { getErrorMessage } from '../../api/request';
+import type {
+  CapturedExperimentSession,
+  ExperimentManifest,
+  ExperimentParadigm,
+  ExperimentReviewResult,
+  ExperimentTrace,
+  PreparedExperiment,
+  TriggerBindingConfig,
+} from '../../types/benchmarkExperiment';
+import {
+  formatDurationMs,
+  formatRunStatusMeta,
+} from './experimentHelpers';
+import {
+  buildReviewRequestItems,
+  DEFAULT_TRIGGER_BINDING,
+} from './experimentSessionRecorder';
+import ExperimentPlayerOverlay from './ExperimentPlayerOverlay';
+import ExperimentPrepareCard, {
+  type PrepareFailureState,
+} from './ExperimentPrepareCard';
+import ExperimentReviewPanel from './ExperimentReviewPanel';
+import ExperimentTraceSection from './trajectory/ExperimentTraceSection';
+
+export default function ExperimentEntryPanel() {
+  const [preparing, setPreparing] = useState(false);
+  const [resolvingConflict, setResolvingConflict] = useState(false);
+  const [cancellingPrepared, setCancellingPrepared] = useState(false);
+  const [prepared, setPrepared] = useState<PreparedExperiment | null>(null);
+  const [prepareError, setPrepareError] = useState<PrepareFailureState | null>(null);
+  const [selectedParadigm, setSelectedParadigm] = useState<ExperimentParadigm>('block_hold');
+  const [showBlockWaitProgress, setShowBlockWaitProgress] = useState(false);
+  const [triggerBinding, setTriggerBinding] =
+    useState<TriggerBindingConfig>(DEFAULT_TRIGGER_BINDING);
+  const [participantId, setParticipantId] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState('');
+
+  const [activeRun, setActiveRun] = useState<{
+    experiment: PreparedExperiment;
+    paradigm: ExperimentParadigm;
+    showBlockWaitProgress: boolean;
+    triggerBinding: TriggerBindingConfig;
+    participantId: string;
+  } | null>(null);
+  const [lastManifest, setLastManifest] = useState<ExperimentManifest | null>(null);
+  const [lastSession, setLastSession] = useState<CapturedExperimentSession | null>(null);
+  const [finishError, setFinishError] = useState('');
+
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewResult, setReviewResult] = useState<ExperimentReviewResult | null>(null);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewOverlayOpen, setReviewOverlayOpen] = useState(false);
+  const reviewRequestSeqRef = useRef(0);
+
+  const [loadingTrace, setLoadingTrace] = useState(false);
+  const [latestTrace, setLatestTrace] = useState<ExperimentTrace | null>(null);
+  const [traceError, setTraceError] = useState('');
+
+  const id = participantId.trim();
+  const validId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)
+    && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(id);
+  const preparationLocked = preparing || resolvingConflict || Boolean(prepared) || Boolean(activeRun);
+
+  const handlePrepare = async () => {
+    if (!validId) return;
+    setPreparing(true);
+    setPrepareError(null);
+    setFinishError('');
+    try {
+      const result = await benchmarkExperimentApi.prepareLogiQa2Experiment(id);
+      if (result.participantId !== id) {
+        throw new Error('引擎返回的被试 ID 与输入不一致');
+      }
+      setParticipantId(result.participantId);
+      setStartError('');
+      setPrepared(result);
+    } catch (err) {
+      setPrepared(null);
+      if (err instanceof EngineApiError) {
+        setPrepareError({
+          code: err.code,
+          message: err.message,
+          stage: err.stage,
+          health: err.health,
+          activeRunId: err.activeRunId,
+        });
+      } else {
+        setPrepareError({
+          message: `${getErrorMessage(err)}。引擎可能已完成准备，请先确认是否有其他页面在使用实验。`,
+        });
+      }
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  const handleResolveConflictAndRetry = async (activeRunId: string) => {
+    setResolvingConflict(true);
+    setFinishError('');
+    try {
+      await benchmarkExperimentApi.finishLogiQa2Experiment(activeRunId);
+      setPrepareError(null);
+      await handlePrepare();
+    } catch (err) {
+      setPrepareError({
+        code: err instanceof EngineApiError ? err.code : undefined,
+        message: getErrorMessage(err),
+      });
+    } finally {
+      setResolvingConflict(false);
+    }
+  };
+
+  const handleCancelPrepared = async (runId: string) => {
+    setCancellingPrepared(true);
+    try {
+      await benchmarkExperimentApi.finishLogiQa2Experiment(runId);
+      setPrepared(null);
+    } catch (err) {
+      setFinishError(getErrorMessage(err));
+    } finally {
+      setCancellingPrepared(false);
+    }
+  };
+
+  const runExperimentReview = async (session: CapturedExperimentSession) => {
+    const ratings = buildReviewRequestItems(session);
+    if (ratings.length === 0) {
+      setReviewLoading(false);
+      setReviewResult(null);
+      setReviewError('');
+      return;
+    }
+
+    const seq = ++reviewRequestSeqRef.current;
+    setReviewLoading(true);
+    setReviewError('');
+    try {
+      const result = await benchmarkExperimentApi.reviewLogiQa2Experiment(session.runId, {
+        items: ratings,
+      });
+      if (reviewRequestSeqRef.current === seq) {
+        setReviewResult(result);
+      }
+    } catch (err) {
+      if (reviewRequestSeqRef.current === seq) {
+        setReviewError(getErrorMessage(err));
+      }
+    } finally {
+      if (reviewRequestSeqRef.current === seq) {
+        setReviewLoading(false);
+      }
+    }
+  };
+
+  const handleStartExperiment = async () => {
+    if (!prepared || starting || cancellingPrepared) {
+      return;
+    }
+    setStarting(true);
+    setStartError('');
+    // 在点击事件中申请全屏，浏览器拒绝时仍可使用播放器遮罩。
+    const fullscreen = !document.fullscreenElement
+      ? document.documentElement.requestFullscreen?.().catch(() => undefined)
+      : undefined;
+    try {
+      const started = await benchmarkExperimentApi.startLogiQa2Experiment(prepared.runId, prepared.participantId);
+      if (started.runId !== prepared.runId || started.participantId !== prepared.participantId) {
+        throw new Error('引擎返回的实验或被试 ID 不一致，请核对后重试');
+      }
+      reviewRequestSeqRef.current += 1;
+      setLastManifest(null);
+      setLastSession(null);
+      setReviewLoading(false);
+      setReviewResult(null);
+      setReviewError('');
+      setReviewOverlayOpen(false);
+      setFinishError('');
+      setActiveRun({
+        experiment: prepared,
+        paradigm: selectedParadigm,
+        showBlockWaitProgress,
+        triggerBinding,
+        participantId: started.participantId,
+      });
+      setPrepared(null);
+    } catch (err) {
+      setStartError(getErrorMessage(err));
+      if (fullscreen) {
+        await fullscreen;
+        if (document.fullscreenElement === document.documentElement) {
+          await document.exitFullscreen().catch(() => undefined);
+        }
+      }
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handleExperimentFinished = (
+    manifest: ExperimentManifest | null,
+    session: CapturedExperimentSession,
+    errorMessage?: string,
+  ) => {
+    setActiveRun(null);
+    setParticipantId('');
+    setLastManifest(manifest);
+    setLastSession(session);
+    if (errorMessage) {
+      setReviewOverlayOpen(false);
+      setFinishError(errorMessage);
+      return;
+    }
+    const hasReviewableItems = buildReviewRequestItems(session).length > 0;
+    if (manifest && hasReviewableItems) {
+      setReviewOverlayOpen(true);
+      void runExperimentReview(session);
+    } else {
+      setReviewOverlayOpen(false);
+    }
+  };
+
+  const handleReenterReviewFullscreen = () => {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      void document.documentElement.requestFullscreen().catch(() => undefined);
+    }
+    setReviewOverlayOpen(true);
+  };
+
+  const handleLoadLatestTrace = async () => {
+    setLoadingTrace(true);
+    setTraceError('');
+    try {
+      const trace = await benchmarkExperimentApi.getLatestLogiQa2Trace();
+      setLatestTrace(trace);
+    } catch (err) {
+      setTraceError(getErrorMessage(err));
+    } finally {
+      setLoadingTrace(false);
+    }
+  };
+
+  const manifestStatusMeta = lastManifest ? formatRunStatusMeta(lastManifest.status) : null;
+
+  return (
+    <div className="space-y-6">
+      {/* 顶部主操作卡片：实验准备 & 查询上次运行轨迹 */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary-500" />
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              LogiQA 2.0 基准实验控制台
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            连接本地 Benchmark 实验引擎执行环境预检、全屏按序推理播放与运行轨迹复盘
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+            <UserRound className="w-4 h-4 text-primary-500" />
+            被试 ID
+            <input
+              type="text"
+              required
+              autoComplete="off"
+              aria-label="被试 ID"
+              aria-invalid={Boolean(id) && !validId}
+              aria-describedby={id && !validId ? 'participant-id-error' : undefined}
+              disabled={preparationLocked}
+              value={participantId}
+              onChange={(event) => setParticipantId(event.target.value)}
+              placeholder="例如 sub-01"
+              className="w-40 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 font-normal font-mono outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 disabled:opacity-70"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={preparationLocked || !validId}
+            onClick={() => void handlePrepare()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary-600 hover:bg-primary-700 text-white shadow-sm shadow-primary-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          >
+            {preparing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FlaskConical className="w-4 h-4" />
+            )}
+            <span>{preparing ? '正在准备实验…' : prepared ? '实验已准备就绪' : '实验准备'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={loadingTrace || Boolean(activeRun)}
+            onClick={() => void handleLoadLatestTrace()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            {loadingTrace ? (
+              <Loader2 className="w-4 h-4 animate-spin text-primary-500" />
+            ) : (
+              <History className="w-4 h-4 text-indigo-500" />
+            )}
+            <span>{loadingTrace ? '正在加载轨迹…' : '查询上次运行轨迹'}</span>
+          </button>
+        </div>
+        {id && !validId && (
+          <p id="participant-id-error" role="alert" className="w-full text-sm text-rose-600 dark:text-rose-400">
+            被试 ID 限 1–64 位英文字母、数字、短横线或下划线，以字母或数字开头，不能使用系统保留名。
+          </p>
+        )}
+      </div>
+
+      {/* 实验准备状态 / 结果可视化 */}
+      <ExperimentPrepareCard
+        prepared={prepared}
+        prepareError={prepareError}
+        preparing={preparing}
+        resolvingConflict={resolvingConflict}
+        cancellingPrepared={cancellingPrepared}
+        starting={starting}
+        startError={startError}
+        selectedParadigm={selectedParadigm}
+        onSelectParadigm={setSelectedParadigm}
+        showBlockWaitProgress={showBlockWaitProgress}
+        onToggleBlockWaitProgress={setShowBlockWaitProgress}
+        triggerBinding={triggerBinding}
+        onChangeTriggerBinding={setTriggerBinding}
+        canRetry={validId}
+        onStartExperiment={handleStartExperiment}
+        onResolveConflictAndRetry={(runId) => void handleResolveConflictAndRetry(runId)}
+        onCancelPrepared={(runId) => void handleCancelPrepared(runId)}
+      />
+
+      {/* 实验结束 / 中断反馈提示 */}
+      {finishError && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/60 text-sm text-rose-700 dark:text-rose-300">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>{finishError}</span>
+        </div>
+      )}
+
+      {lastManifest && manifestStatusMeta && (
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-800/60">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  实验已结束（{manifestStatusMeta.label}）
+                </span>
+                <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                  runId: {lastManifest.runId} · 耗时{' '}
+                  {formatDurationMs(lastManifest.elapsedMs)}
+                </span>
+              </div>
+              {lastManifest.summary && (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  共 {lastManifest.summary.total} 题：成功 {lastManifest.summary.succeeded} · 失败{' '}
+                  {lastManifest.summary.failed} · 跳过 {lastManifest.summary.skipped}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={loadingTrace}
+            onClick={() => void handleLoadLatestTrace()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>查看本次运行轨迹</span>
+          </button>
+        </div>
+      )}
+
+      {/* 实验后线性全屏复核流程（结束后返回控制台仍保留研究数据保存面板） */}
+      {lastSession && (
+        <ExperimentReviewPanel
+          session={lastSession}
+          reviewLoading={reviewLoading}
+          reviewResult={reviewResult}
+          reviewError={reviewError}
+          fullscreenOpen={reviewOverlayOpen}
+          onExitFullscreen={() => setReviewOverlayOpen(false)}
+          onReenterFullscreen={handleReenterReviewFullscreen}
+          onRetryReview={() => void runExperimentReview(lastSession)}
+        />
+      )}
+
+      {/* 轨迹查询错误提示 */}
+      {traceError && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800/60 text-sm text-rose-700 dark:text-rose-300">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>{traceError}</span>
+        </div>
+      )}
+
+      {/* 上次运行轨迹：任务预览卡片网格 + DeepSeek-Harness 风格轨迹视图 */}
+      {latestTrace && <ExperimentTraceSection trace={latestTrace} />}
+
+      {/* 全屏实验运行态浮层 */}
+      {activeRun && (
+        <ExperimentPlayerOverlay
+          experiment={activeRun.experiment}
+          paradigm={activeRun.paradigm}
+          showBlockWaitProgress={activeRun.showBlockWaitProgress}
+          triggerBinding={activeRun.triggerBinding}
+          participantId={activeRun.participantId}
+          onFinished={handleExperimentFinished}
+        />
+      )}
+    </div>
+  );
+}
