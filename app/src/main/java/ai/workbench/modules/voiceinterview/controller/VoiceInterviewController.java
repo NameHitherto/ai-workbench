@@ -4,6 +4,8 @@ import ai.workbench.common.exception.BusinessException;
 import ai.workbench.common.exception.ErrorCode;
 import ai.workbench.common.model.AsyncTaskStatus;
 import ai.workbench.common.result.Result;
+import ai.workbench.modules.auth.model.AccountPrincipal;
+import ai.workbench.modules.resume.service.ResumePersistenceService;
 import ai.workbench.modules.voiceinterview.dto.CreateSessionRequest;
 import ai.workbench.modules.voiceinterview.dto.SessionMetaDTO;
 import ai.workbench.modules.voiceinterview.dto.SessionResponseDTO;
@@ -17,6 +19,7 @@ import ai.workbench.modules.voiceinterview.service.VoiceInterviewService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,12 +53,17 @@ public class VoiceInterviewController {
     private final VoiceInterviewService voiceInterviewService;
     private final VoiceInterviewEvaluationService evaluationService;
     private final VoiceEvaluateStreamProducer voiceEvaluateStreamProducer;
+    private final ResumePersistenceService resumes;
 
     /**
      * Create a new voice interview session
      */
     @PostMapping("/sessions")
-    public Result<SessionResponseDTO> createSession(@Valid @RequestBody CreateSessionRequest request) {
+    public Result<SessionResponseDTO> createSession(
+        @AuthenticationPrincipal AccountPrincipal account, @Valid @RequestBody CreateSessionRequest request) {
+        if (request.getResumeId() != null) {
+            resumes.requireOwnedResume(account.getUserId(), request.getResumeId());
+        }
         log.info("Creating voice interview session for role: {}", request.getRoleType());
         SessionResponseDTO session = voiceInterviewService.createSession(request);
         return Result.success(session);

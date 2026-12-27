@@ -48,7 +48,17 @@ class BenchmarkMigrationTest {
         INSERT INTO benchmark_trace_event(trial_id,seq,event_type,created_at)
         SELECT id,1,'TRIAL_STARTED',now() FROM benchmark_trial;
         """);
-    Flyway.configure().dataSource(source).load().migrate();
+    Flyway.configure().dataSource(source).target("20261218.2").load().migrate();
+    sql.update("""
+        INSERT INTO resumes (file_hash, original_filename, uploaded_at)
+        VALUES ('before-auth', 'demo.pdf', now())
+        """);
+    var flyway = Flyway.configure().dataSource(source).load();
+    flyway.migrate();
+    flyway.validate();
+    assertThat(sql.queryForObject(
+            "SELECT user_id FROM resumes WHERE file_hash = 'before-auth'", Long.class))
+        .isEqualTo(1L);
     assertDatasetOnly(sql, "public");
     assertThat(sql.queryForObject("SELECT source_id FROM benchmark_item", String.class))
         .isEqualTo("q");
@@ -68,7 +78,9 @@ class BenchmarkMigrationTest {
                 + "/postgres",
             "postgres",
             "test-only");
-    Flyway.configure().dataSource(source).schemas("fresh").load().migrate();
+    var flyway = Flyway.configure().dataSource(source).schemas("fresh").load();
+    flyway.migrate();
+    flyway.validate();
     assertDatasetOnly(new JdbcTemplate(source), "fresh");
   }
 

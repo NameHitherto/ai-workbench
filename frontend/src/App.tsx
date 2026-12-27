@@ -1,10 +1,14 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import Layout from './components/Layout';
-import { useEffect, useState, Suspense, lazy } from 'react';
+import { useCallback, useEffect, useState, Suspense, lazy } from 'react';
 import { historyApi, type InterviewDetail } from './api/history';
+import { authApi } from './api/auth';
+import { bindSession, cancelSessionRequests, SESSION_EXPIRED_EVENT, setCsrfEnabled } from './api/request';
+import { useSessionSync } from './hooks/useSessionSync';
 import type { Difficulty } from './components/UnifiedInterviewModal';
 import type { CategoryDTO } from './api/skill';
-import { Loader2 } from 'lucide-react';
+import type { AuthConfig, UserSession } from './types/auth';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { ROUTE_PATTERNS, ROUTES } from './constants/routes';
 import { createUuid } from './utils/uuid';
 
@@ -26,6 +30,7 @@ const InterviewSchedulePage = lazy(() => import('./pages/InterviewSchedulePage')
 const InterviewHubPage = lazy(() => import('./pages/InterviewHubPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const LogiQa2BenchmarkPage = lazy(() => import('./pages/LogiQa2BenchmarkPage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
 const InterviewDetailPanel = lazy(() => import('./components/InterviewDetailPanel'));
 
 // Loading component
@@ -43,18 +48,18 @@ function UploadPageWrapper() {
 }
 
 // 历史记录列表包装器
-function HistoryListWrapper() {
+function HistoryListWrapper({ canInterview = true }: { canInterview?: boolean }) {
   const navigate = useNavigate();
 
   const handleSelectResume = (id: number) => {
     navigate(`/history/${id}`);
   };
 
-  return <HistoryList onSelectResume={handleSelectResume} />;
+  return <HistoryList onSelectResume={handleSelectResume} canInterview={canInterview} />;
 }
 
 // 简历详情包装器
-function ResumeDetailWrapper() {
+function ResumeDetailWrapper({ canInterview = true }: { canInterview?: boolean }) {
   const { resumeId } = useParams<{ resumeId: string }>();
   const navigate = useNavigate();
   const { openInterviewModalWithResume } = useOutletContext<{ openInterviewModalWithResume: (resumeId: number) => void }>();
@@ -75,7 +80,7 @@ function ResumeDetailWrapper() {
     <ResumeDetailPage
       resumeId={parseInt(resumeId, 10)}
       onBack={handleBack}
-      onStartInterview={handleStartInterview}
+      onStartInterview={canInterview ? handleStartInterview : undefined}
     />
   );
 }
@@ -182,12 +187,184 @@ function InterviewWrapper() {
   );
 }
 
+const ExperimentEntryPanel = lazy(() => import('./components/benchmark/ExperimentEntryPanel'));
+
 function App() {
+  if (import.meta.env.MODE === 'experiment') {
+    return (
+      <main className="mx-auto min-h-screen max-w-7xl p-6">
+        <Suspense fallback={<Loading />}>
+          <ExperimentEntryPanel />
+        </Suspense>
+      </main>
+    );
+  }
+  return <PlatformApp />;
+}
+
+function PlatformApp() {
+  const [authConfig, setAuthConfig] = useState<AuthConfig | undefined>(undefined);
+  const [configFailed, setConfigFailed] = useState(false);
+  const [configAttempt, setConfigAttempt] = useState(0);
+  const [session, setSession] = useState<UserSession | null | undefined>(undefined);
+  const [passwordChanged, setPasswordChanged] = useState(false);
+
+  const reloadSession = useCallback(() => {
+    // 丢弃旧页面的表单、上传队列和路由状态，不能将它们移交给新账号。
+    cancelSessionRequests();
+    setSession(undefined);
+    window.location.replace(ROUTES.resumeHistory);
+  }, []);
+  const broadcastChange = useSessionSync(!!authConfig?.authEnabled, session, reloadSession);
+
+  useEffect(() => {
+    let active = true;
+    authApi.config()
+      .then(async config => {
+        if (!active) return;
+        if (typeof config?.authEnabled !== 'boolean') {
+          setConfigFailed(true);
+          return;
+        }
+        setCsrfEnabled(config.authEnabled);
+        setAuthConfig(config);
+        if (!config.authEnabled) {
+          setSession(null);
+          return;
+        }
+        try {
+          const currentSession = await authApi.session();
+          if (active) {
+            bindSession(currentSession.id);
+            setSession(currentSession);
+          }
+        } catch {
+          if (active) setSession(null);
+        }
+      })
+      .catch(() => {
+        if (active) setConfigFailed(true);
+      });
+
+    const handleSessionExpired = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail === 'account-changed') {
+        reloadSession();
+        return;
+      }
+      if (event instanceof CustomEvent && event.detail === 'password-changed') {
+        setPasswordChanged(true);
+        broadcastChange();
+      }
+      bindSession();
+      setSession(null);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () => {
+      active = false;
+      window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    };
+  }, [configAttempt, broadcastChange, reloadSession]);
+
+  const handleLogout = useCallback(async () => {
+    await authApi.logout();
+    bindSession();
+    setSession(null);
+    broadcastChange();
+  }, [broadcastChange]);
+
+  if (configFailed) {
+    return (
+      <main className="grid min-h-dvh place-items-center px-5 text-center">
+        <section>
+          <h1 role="alert" className="text-xl font-semibold text-slate-900 dark:text-white">
+            无法加载登录配置
+          </h1>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">请检查网络或稍后重试。</p>
+          <button
+            type="button"
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary-600 px-5 py-3 text-white hover:bg-primary-700"
+            onClick={() => {
+              setConfigFailed(false);
+              setConfigAttempt(attempt => attempt + 1);
+            }}
+          >
+            <RefreshCw aria-hidden="true" className="size-4" />
+            重试
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  if (authConfig === undefined || (authConfig.authEnabled && session === undefined)) {
+    return <Loading />;
+  }
+
+  if (authConfig.authEnabled && !session) {
+    return (
+      <BrowserRouter>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route
+              path={ROUTES.login}
+              element={
+                <LoginPage
+                  registrationEnabled={authConfig.registrationEnabled}
+                  passwordChanged={passwordChanged}
+                  onLogin={nextSession => {
+                    bindSession(nextSession.id);
+                    setPasswordChanged(false);
+                    setSession(nextSession);
+                    broadcastChange();
+                  }}
+                />
+              }
+            />
+            <Route path="*" element={<Navigate to={ROUTES.login} replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    );
+  }
+
+  if (authConfig.authEnabled && session && !session.admin) {
+    return (
+      <BrowserRouter>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="/" element={<Layout authEnabled session={session} onLogout={handleLogout} />}>
+              <Route index element={<Navigate to="/history" replace />} />
+              <Route path="upload" element={<UploadPageWrapper />} />
+              <Route path="history" element={<HistoryListWrapper canInterview={false} />} />
+              <Route path="history/:resumeId" element={<ResumeDetailWrapper canInterview={false} />} />
+              <Route
+                path="settings"
+                element={<SettingsPage authEnabled session={session} />}
+              />
+              <Route path="*" element={<Navigate to="/history" replace />} />
+            </Route>
+            <Route path={ROUTES.login} element={<Navigate to="/history" replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    );
+  }
+
   return (
     <BrowserRouter>
       <Suspense fallback={<Loading />}>
         <Routes>
-          <Route path="/" element={<Layout />}>
+          <Route path={ROUTES.login} element={<Navigate to="/history" replace />} />
+          <Route
+            path="/"
+            element={
+              <Layout
+                authEnabled={authConfig.authEnabled}
+                session={session ?? null}
+                onLogout={handleLogout}
+              />
+            }
+          >
             {/* 默认重定向到简历管理页面 */}
             <Route index element={<Navigate to="/history" replace />} />
 
@@ -244,7 +421,10 @@ function App() {
             <Route path="interview-schedule" element={<InterviewSchedulePage />} />
 
             {/* 设置 */}
-            <Route path="settings" element={<SettingsPage />} />
+            <Route
+              path="settings"
+              element={<SettingsPage authEnabled={authConfig.authEnabled} session={session ?? null} />}
+            />
 
             {/* 问答助手（知识库聊天） */}
             <Route path="knowledgebase/chat" element={<KnowledgeBaseQueryPageWrapper />} />

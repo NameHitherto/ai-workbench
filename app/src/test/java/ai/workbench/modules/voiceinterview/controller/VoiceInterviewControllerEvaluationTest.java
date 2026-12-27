@@ -2,6 +2,7 @@ package ai.workbench.modules.voiceinterview.controller;
 
 import ai.workbench.common.model.AsyncTaskStatus;
 import ai.workbench.common.result.Result;
+import ai.workbench.modules.resume.service.ResumePersistenceService;
 import ai.workbench.modules.voiceinterview.dto.VoiceEvaluationStatusDTO;
 import ai.workbench.modules.voiceinterview.listener.VoiceEvaluateStreamProducer;
 import ai.workbench.modules.voiceinterview.model.VoiceInterviewSessionEntity;
@@ -33,6 +34,9 @@ class VoiceInterviewControllerEvaluationTest {
 
     @Mock
     private VoiceEvaluateStreamProducer voiceEvaluateStreamProducer;
+
+    @Mock
+    private ResumePersistenceService resumes;
 
     @InjectMocks
     private VoiceInterviewController controller;

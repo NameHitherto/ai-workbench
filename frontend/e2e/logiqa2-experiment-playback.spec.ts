@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './single-user';
 
 const RUN_ID = '20261220-215400-01234567';
 const START = `**/engine/api/v1/benchmarks/logiqa2/experiments/${RUN_ID}/start`;

@@ -1,7 +1,6 @@
 package ai.workbench.modules.resume.repository;
 
 import ai.workbench.modules.resume.model.ResumeAnalysisEntity;
-import ai.workbench.modules.resume.model.ResumeEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -14,17 +13,12 @@ import java.util.List;
 public interface ResumeAnalysisRepository extends JpaRepository<ResumeAnalysisEntity, Long> {
     
     /**
-     * 根据简历查找所有评测记录
+     * 根据简历ID查找最新评测记录（analyzedAt 并列时取 id 更大者，与简历列表口径一致）
      */
-    List<ResumeAnalysisEntity> findByResumeOrderByAnalyzedAtDesc(ResumeEntity resume);
+    ResumeAnalysisEntity findFirstByResumeIdOrderByAnalyzedAtDescIdDesc(Long resumeId);
     
     /**
-     * 根据简历ID查找最新评测记录
+     * 根据简历ID查找所有评测记录（analyzedAt 并列时 id 降序，与简历列表口径一致）
      */
-    ResumeAnalysisEntity findFirstByResumeIdOrderByAnalyzedAtDesc(Long resumeId);
-    
-    /**
-     * 根据简历ID查找所有评测记录
-     */
-    List<ResumeAnalysisEntity> findByResumeIdOrderByAnalyzedAtDesc(Long resumeId);
+    List<ResumeAnalysisEntity> findByResumeIdOrderByAnalyzedAtDescIdDesc(Long resumeId);
 }

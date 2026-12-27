@@ -433,6 +433,10 @@ uv run --directory engine benchmark models
 
 ### 网页题组实验
 
+已有题库时可独立运行实验。启动下方第 2 步的 Python 引擎后，在 `frontend/` 执行 `pnpm run dev:experiment`，打开终端显示的地址即可进入实验控制台。此模式默认仅监听 `127.0.0.1`，只代理 `/engine/`，无需启动 Java 服务。题库读取仍需 PostgreSQL。
+
+使用完整平台时运行 `pnpm run dev`，需要 Java 服务提供登录配置。默认单人模式可直接访问基准页面，开启多账号后仅管理员可访问该页面。平台登录不保护独立引擎接口。
+
 1. 在 [experiment.toml](engine/configs/logiqa2/experiment.toml) 中将示例 ID 替换为已就绪题目的 ID。
 2. 运行 `uv run --directory engine benchmark serve`，打开[引擎接口文档](http://127.0.0.1:8001/docs)检查服务。
 3. 在「基准 → LogiQA2.0 → 实验入口」点击「实验准备」，完成预检和模型预加载后开始实验。可全屏查看逐题推理过程，结束后点击「查询上次运行轨迹」按题复盘。

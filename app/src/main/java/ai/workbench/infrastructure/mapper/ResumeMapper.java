@@ -4,10 +4,12 @@ import ai.workbench.modules.interview.model.ResumeAnalysisResponse;
 import ai.workbench.modules.resume.model.ResumeAnalysisEntity;
 import ai.workbench.modules.resume.model.ResumeDetailDTO;
 import ai.workbench.modules.resume.model.ResumeEntity;
-import ai.workbench.modules.resume.model.ResumeListItemDTO;
-import org.mapstruct.*;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import org.mapstruct.MappingTarget;
+import org.mapstruct.Named;
+import org.mapstruct.ReportingPolicy;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.function.Function;
 
@@ -31,41 +33,6 @@ public interface ResumeMapper {
     @Mapping(target = "expressionScore", source = "expressionScore", qualifiedByName = "nullToZero")
     @Mapping(target = "projectScore", source = "projectScore", qualifiedByName = "nullToZero")
     ResumeAnalysisResponse.ScoreDetail toScoreDetail(ResumeAnalysisEntity entity);
-
-    // ========== ResumeListItemDTO 映射 ==========
-
-    /**
-     * ResumeEntity 转换为 ResumeListItemDTO
-     * 需要额外传入 latestScore, lastAnalyzedAt, interviewCount
-     */
-    default ResumeListItemDTO toListItemDTO(
-        ResumeEntity resume,
-        Integer latestScore,
-        LocalDateTime lastAnalyzedAt,
-        Integer interviewCount
-    ) {
-        return new ResumeListItemDTO(
-            resume.getId(),
-            resume.getOriginalFilename(),
-            resume.getFileSize(),
-            resume.getUploadedAt(),
-            resume.getAccessCount(),
-            latestScore,
-            lastAnalyzedAt,
-            interviewCount,
-            null,
-            null
-        );
-    }
-
-    /**
-     * 简化版：从 ResumeEntity 直接映射（其他字段为 null）
-     */
-    @Mapping(target = "filename", source = "originalFilename")
-    @Mapping(target = "latestScore", ignore = true)
-    @Mapping(target = "lastAnalyzedAt", ignore = true)
-    @Mapping(target = "interviewCount", ignore = true)
-    ResumeListItemDTO toListItemDTOBasic(ResumeEntity entity);
 
     // ========== ResumeDetailDTO 映射 ==========
 

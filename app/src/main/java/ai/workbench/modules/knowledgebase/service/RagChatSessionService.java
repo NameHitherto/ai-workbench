@@ -12,6 +12,7 @@ import ai.workbench.modules.knowledgebase.model.RagChatDTO.SessionDetailDTO;
 import ai.workbench.modules.knowledgebase.model.RagChatDTO.SessionListItemDTO;
 import ai.workbench.modules.knowledgebase.model.RagChatMessageEntity;
 import ai.workbench.modules.knowledgebase.model.RagChatSessionEntity;
+import ai.workbench.modules.knowledgebase.model.RagChatSessionListRowDTO;
 import ai.workbench.modules.knowledgebase.repository.KnowledgeBaseRepository;
 import ai.workbench.modules.knowledgebase.repository.RagChatMessageRepository;
 import ai.workbench.modules.knowledgebase.repository.RagChatSessionRepository;
@@ -25,8 +26,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * RAG 聊天会话服务
@@ -75,10 +80,29 @@ public class RagChatSessionService {
     /**
      * 获取会话列表
      */
+    @Transactional(readOnly = true)
     public List<SessionListItemDTO> listSessions() {
-        return sessionRepository.findAllOrderByPinnedAndUpdatedAtDesc()
-            .stream()
-            .map(ragChatMapper::toSessionListItemDTO)
+        Map<Long, List<RagChatSessionListRowDTO>> rowsBySessionId = new LinkedHashMap<>();
+        for (RagChatSessionListRowDTO row : sessionRepository.findAllSessionListRows()) {
+            rowsBySessionId.computeIfAbsent(row.id(), id -> new ArrayList<>()).add(row);
+        }
+
+        return rowsBySessionId.values().stream()
+            .map(rows -> {
+                RagChatSessionListRowDTO first = rows.getFirst();
+                List<String> knowledgeBaseNames = rows.stream()
+                    .map(RagChatSessionListRowDTO::knowledgeBaseName)
+                    .filter(Objects::nonNull)
+                    .toList();
+                return new SessionListItemDTO(
+                    first.id(),
+                    first.title(),
+                    first.messageCount(),
+                    knowledgeBaseNames,
+                    first.updatedAt(),
+                    first.isPinned()
+                );
+            })
             .toList();
     }
 

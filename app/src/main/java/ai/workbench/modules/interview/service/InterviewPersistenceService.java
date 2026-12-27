@@ -10,6 +10,7 @@ import ai.workbench.modules.interview.model.InterviewQuestionDTO;
 import ai.workbench.modules.interview.model.InterviewReportDTO;
 import ai.workbench.modules.interview.model.InterviewSessionEntity;
 import ai.workbench.modules.interview.model.InterviewSessionEntity.SessionStatus;
+import ai.workbench.modules.interview.model.SessionListItemDTO;
 import ai.workbench.modules.interview.model.SubmitAnswerRequest;
 import ai.workbench.modules.interview.repository.InterviewAnswerRepository;
 import ai.workbench.modules.interview.repository.InterviewSessionRepository;
@@ -330,12 +331,13 @@ public class InterviewPersistenceService {
         return sessionRepository.findByResumeIdOrderByCreatedAtDesc(resumeId);
     }
 
-    /**
-     * 获取所有面试记录（按创建时间倒序）
-     */
-    public List<InterviewSessionEntity> findAll() {
-        return sessionRepository.findAllByOrderByCreatedAtDesc();
-    }
+  /**
+   * 获取所有面试会话列表项（只读，一条投影查询取齐列表字段，不加载实体）
+   */
+  @Transactional(readOnly = true)
+  public List<SessionListItemDTO> findAllListItems() {
+    return sessionRepository.findAllListItems();
+  }
     
     /**
      * 删除简历的所有面试会话

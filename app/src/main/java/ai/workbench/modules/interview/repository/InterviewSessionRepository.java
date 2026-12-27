@@ -2,6 +2,7 @@ package ai.workbench.modules.interview.repository;
 
 import ai.workbench.modules.interview.model.InterviewSessionEntity;
 import ai.workbench.modules.interview.model.InterviewSessionEntity.SessionStatus;
+import ai.workbench.modules.interview.model.SessionListItemDTO;
 import ai.workbench.modules.resume.model.ResumeEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -67,10 +68,29 @@ public interface InterviewSessionRepository extends JpaRepository<InterviewSessi
         List<SessionStatus> statuses
     );
 
-    /**
-     * 查找所有面试会话（按创建时间倒序）
-     */
-    List<InterviewSessionEntity> findAllByOrderByCreatedAtDesc();
+  /**
+   * 查询所有面试会话列表项（单条投影查询，不加载实体与题目/反馈等大字段）
+   */
+  @Query("""
+      SELECT new ai.workbench.modules.interview.model.SessionListItemDTO(
+          s.sessionId,
+          s.skillId,
+          s.difficulty,
+          s.resumeId,
+          coalesce(s.totalQuestions, 0),
+          s.status,
+          s.evaluateStatus,
+          s.evaluateError,
+          s.overallScore,
+          s.sourceType,
+          s.knowledgeBaseId,
+          s.interviewCategory,
+          s.createdAt,
+          s.completedAt)
+      FROM InterviewSessionEntity s
+      ORDER BY s.createdAt DESC, s.id DESC
+      """)
+  List<SessionListItemDTO> findAllListItems();
 
     /**
      * 根据 skillId 查找最近的面试记录（用于通用模式历史题去重）

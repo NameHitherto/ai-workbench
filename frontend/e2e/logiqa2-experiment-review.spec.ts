@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './single-user';
 
 const RUN_ID = '20261220-215410-fedcba98';
 const REVIEW_ID = 'abcdef0123456789abcdef0123456789';

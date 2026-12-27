@@ -49,9 +49,11 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      host: '0.0.0.0',
+      host: mode === 'experiment' ? '127.0.0.1' : '0.0.0.0',
       port: 5173,
-      proxy: {
+      proxy: mode === 'experiment' ? {
+        '/engine/': httpProxy(engineProxyTarget, '无法连接实验引擎，请确认引擎已启动后重试'),
+      } : {
         '/ws': {
           target: apiProxyTarget,
           ws: true,

@@ -1,6 +1,7 @@
 package ai.workbench.modules.resume.repository;
 
 import ai.workbench.modules.resume.model.ResumeEntity;
+import ai.workbench.modules.resume.model.ResumeListItemDTO;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import java.util.List;
@@ -26,14 +27,46 @@ public interface ResumeRepository extends JpaRepository<ResumeEntity, Long> {
     Optional<ResumeEntity> findByIdForUpdate(@Param("id") Long id);
     
     /**
-     * 根据文件哈希查找简历（用于去重）
+     * 根据账号和文件哈希查找简历（用于账号内去重）
      */
-    Optional<ResumeEntity> findByFileHash(String fileHash);
-    
-    /**
-     * 检查文件哈希是否存在
-     */
-    boolean existsByFileHash(String fileHash);
+    Optional<ResumeEntity> findByUserIdAndFileHash(Long userId, String fileHash);
+
+    Optional<ResumeEntity> findByIdAndUserId(Long id, Long userId);
+
+  /**
+   * 在当前账号范围内分别取最新分析、统计面试次数，避免一对多联表重复计数。
+   * 只投影列表字段，分析时间相同时以较大的 ID 为准。
+   */
+  @Query("""
+      WITH latest AS (
+          SELECT a.resume.id AS resumeId, a.overallScore AS overallScore,
+                 a.analyzedAt AS analyzedAt,
+                 row_number() OVER (PARTITION BY a.resume.id ORDER BY a.analyzedAt DESC, a.id DESC) AS rn
+          FROM ResumeAnalysisEntity a
+          WHERE a.resume.userId = :userId
+      ), counts AS (
+          SELECT s.resumeId AS resumeId, count(s.id) AS interviewCount
+          FROM InterviewSessionEntity s
+          WHERE s.resume.userId = :userId
+          GROUP BY s.resumeId
+      )
+      SELECT new ai.workbench.modules.resume.model.ResumeListItemDTO(
+          r.id, r.originalFilename, r.fileSize, r.uploadedAt, r.accessCount,
+          la.overallScore, la.analyzedAt, cast(coalesce(c.interviewCount, 0) as Integer),
+          r.analyzeStatus, r.analyzeError)
+      FROM ResumeEntity r
+      LEFT JOIN latest la ON la.resumeId = r.id AND la.rn = 1
+      LEFT JOIN counts c ON c.resumeId = r.id
+      WHERE r.userId = :userId
+      ORDER BY r.uploadedAt DESC, r.id DESC
+      """)
+  List<ResumeListItemDTO> findAllListItems(@Param("userId") Long userId);
+
+    @Modifying
+    @Query("UPDATE ResumeEntity r SET r.accessCount = coalesce(r.accessCount, 0) + 1, r.lastAccessedAt = :now "
+        + "WHERE r.id = :id AND r.userId = :userId")
+    int recordDuplicateAccess(@Param("id") Long id, @Param("userId") Long userId,
+                              @Param("now") LocalDateTime now);
 
     // ========== P1-07 条件状态更新（终态不被覆盖，多实例安全） ==========
 
@@ -112,12 +145,6 @@ public interface ResumeRepository extends JpaRepository<ResumeEntity, Long> {
     @Modifying
     @Query("UPDATE ResumeEntity r SET r.analyzeRecoveryCount = r.analyzeRecoveryCount + 1 WHERE r.id = :id")
     int incrementAnalyzeRecoveryCount(@Param("id") Long id);
-
-    /** 手动重试清零恢复计数 */
-    @Transactional
-    @Modifying
-    @Query("UPDATE ResumeEntity r SET r.analyzeRecoveryCount = 0 WHERE r.id = :id")
-    int resetAnalyzeRecoveryCount(@Param("id") Long id);
 
     /** 卡住任务扫描（带每轮上限） */
     @Query("SELECT r FROM ResumeEntity r WHERE r.analyzeStatus = :status AND r.analyzeUpdatedAt < :threshold ORDER BY r.analyzeUpdatedAt ASC")
