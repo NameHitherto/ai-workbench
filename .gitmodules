@@ -1,0 +1,4 @@
+[submodule "interview-guide"]
+	path = interview-guide
+	url = https://github.com/NameHitherto/interview-guide.git
+	branch = extensions
