@@ -832,3 +832,20 @@ def test_custom_and_invalid_streaming_playback_settings(env):
             res = client.post(PREPARE, json={"participantId": "sub-01"})
             assert res.status_code == 422
             assert res.json()["data"]["stage"] == "config"
+
+
+@pytest.mark.parametrize(
+    "error", [psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege]
+)
+def test_uninitialized_dataset_allows_retry(env, monkeypatch, error):
+    def fail(*args):
+        raise error("secret")
+
+    with TestClient(env.app) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr("benchmark.adapters.logiqa2.adapter.load_items", fail)
+            response = client.post(PREPARE, json={"participantId": "sub-01"})
+            assert response.status_code == 503
+            assert "题库" in response.text and "secret" not in response.text
+            assert response.json()["data"]["stage"] == "dataset"
+        assert client.post(PREPARE, json={"participantId": "sub-01"}).status_code == 200

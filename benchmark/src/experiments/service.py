@@ -73,6 +73,14 @@ class ExperimentService:
             group = await asyncio.to_thread(
                 self.adapter.prepare_group, self.dsn, settings.experiment.item_ids, inference
             )
+        except (psycopg.errors.UndefinedTable, psycopg.errors.InsufficientPrivilege) as exc:
+            health.update(database="UP", dataset="INVALID")
+            message = (
+                "题库未就绪，请先启动 interview-guide 初始化题库并导入数据集"
+                if isinstance(exc, psycopg.errors.UndefinedTable)
+                else "题库只读权限不足，请重新执行根目录的题库授权"
+            )
+            raise ExperimentError(503, message, stage="dataset", health=health) from exc
         except psycopg.Error as exc:
             health["database"] = "DOWN"
             raise ExperimentError(
