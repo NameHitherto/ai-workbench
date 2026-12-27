@@ -11,3 +11,5 @@ output/
 **/test-results/
 **/playwright-report/
 **/__pycache__/
+.claude/settings.local.json
+**/application-dev.yml

@@ -2,6 +2,12 @@
 
 这是独立的 Python 项目。CLI 支持单题推理和 Inspect AI 评分，HTTP 服务支持题组实验、按题执行、段落级 SSE、历史轨迹查询和结果复核。两者共用 LangGraph 和本机 Ollama 原生客户端，无需构建或启动面试平台。
 
+## 独立前端
+
+在 frontend/ 下执行 pnpm install --frozen-lockfile 和 pnpm run dev。打开 http://127.0.0.1:5174 。开发代理直接访问本机 Python API。生产部署走根目录的 compose.benchmark.yml，项目内 Docker Compose 仅用于声明。
+
+Python 源码位于 src/，安装后仍使用 benchmark 包名。uv 开发环境从源码目录定位资源。独立安装 wheel 后，在包含 configs/、prompts/ 和 logs/ 的目录运行，或提前设置 BENCHMARK_HOME。请勿同时运行两份服务写入同一日志目录。
+
 ## 启动实验 API
 
 按下文准备环境和题库，修改 [LogiQA2 实验配置](configs/logiqa2/experiment.toml) 中的示例题目 ID，在 [direct.toml](configs/direct.toml) 中填写本地模型名。运行 `uv run benchmark serve`，打开 [Swagger UI](http://127.0.0.1:8001/docs)。详见[前端接入与 API 文档](docs/api.md)。
@@ -41,7 +47,7 @@
 
 ## 题库契约
 
-AI Workbench 平台负责导入和维护题库。默认数据库名为 `interview_guide`。已有部署请在数据迁移后同步更新 `benchmark/.env` 中的连接地址，保留只读账号。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/adapters/logiqa2/repository.py)。
+interview-guide 负责导入和维护题库。默认数据库名为 `interview_guide`。已有部署请在数据迁移后同步更新 `benchmark/.env` 中的连接地址，保留只读账号。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/adapters/logiqa2/repository.py)。
 
 - `--item-id` 对应 `public.benchmark_item.id`。通过 `dataset_id` 关联 `public.benchmark_dataset.id`。
 - 数据集须满足 `benchmark_code = 'LOGIQA2'`、`status = 'READY'` 且 `content_sha256 IS NOT NULL`。
