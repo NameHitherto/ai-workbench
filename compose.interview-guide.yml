@@ -1,22 +1,9 @@
 name: awb-guide
 services:
   postgres:
-    networks: [default, dataset]
-    image: pgvector/pgvector:pg16
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      POSTGRES_DB: interview_guide
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./interview-guide/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
-    ports:
-      - "127.0.0.1:5432:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+    extends:
+      file: docker/dataset.yml
+      service: postgres
 
   redis:
     image: redis:7
