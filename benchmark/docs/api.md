@@ -4,7 +4,7 @@
 
 ## 准备和启动
 
-在 `engine/` 下执行 `uv sync --locked`。按 [README](../README.md#连接题库和本地模型) 设置本目录的 `.env`，提供只读 `BENCHMARK_DATABASE_URL` 和本机 `BENCHMARK_OLLAMA_BASE_URL`。可用 `uv run benchmark models` 核对 [direct.toml](../configs/direct.toml) 中的模型名和 `think` 档位。
+在 `benchmark/` 下执行 `uv sync --locked`。按 [README](../README.md#连接题库和本地模型) 设置本目录的 `.env`，提供只读 `BENCHMARK_DATABASE_URL` 和本机 `BENCHMARK_OLLAMA_BASE_URL`。可用 `uv run benchmark models` 核对 [direct.toml](../configs/direct.toml) 中的模型名和 `think` 档位。
 
 将 [experiment.toml](../configs/logiqa2/experiment.toml) 的示例 ID 换成本机题库详情中的数字 ID，再启动服务。
 
@@ -21,7 +21,7 @@ uv run benchmark serve --config configs/logiqa2/experiment.toml
 
 页面使用相对路径 `/engine/api/v1/benchmarks/logiqa2/experiments/prepare` 等调用引擎，无需拼接 Java 的 `VITE_API_BASE_URL`。两个代理均保留完整路径和浏览器的 Host。`/api` 和 `/ws` 仍转发给 Java。
 
-| 环境 | `/engine/` 目标 | 配置 |
+| 环境 | `/benchmark/` 目标 | 配置 |
 | --- | --- | --- |
 | Vite 开发服务器 | `http://127.0.0.1:8001` | 可用 `VITE_ENGINE_PROXY_TARGET` 覆盖，值只含协议、主机和端口 |
 | Compose 的 Nginx | `http://host.docker.internal:8001` | 引擎在宿主机单独启动，Nginx 关闭代理缓冲以实时发送 SSE |
@@ -63,7 +63,7 @@ post_stream_wait_seconds = 2
 - 示例配置启用 [`bounded_paragraph`](response-segmentation.md)。`min_chars` 和 `max_chars` 同时省略时取 30 和 160，自定义时必须成对提供正整数，满足 `max_chars >= 2 * min_chars - 1`。不符合要求时，准备接口返回 422，`data.stage` 为 `config`。
 - `bounded_paragraph` 合并短段时保留一个空行，优先在段落、句末、单换行、分句标点或词间切分。没有合适位置时按字符切开，确保文本块不超过上限。整段通道太短或空白分隔导致上下限不能同时满足时允许短块。为避免短尾，首块可能需要等待更多文字。
 - `paragraph` 每遇到空行即发出完整段落，超长段落不切分，不接受长度参数。省略 `strategy` 时使用该策略以兼容已有配置。
-- `hide_control_tokens` 仅隐藏展示文本中的[已知控制标记](../src/benchmark/responses/filters.py)，如 `<think>`、`</think>` 和 `<|im_end|>`。工具调用按完整对象展示，参数保留原值。
+- `hide_control_tokens` 仅隐藏展示文本中的[已知控制标记](../src/responses/filters.py)，如 `<think>`、`</think>` 和 `<|im_end|>`。工具调用按完整对象展示，参数保留原值。
 - 各项展示时间与输出速率均为正数（时间单位为秒，`tokens_per_second` 单位为 token/秒；`interval_seconds` 为每道任务展示前的静默休息准备秒数，包含点击开始实验后的首题前准备与题间过渡；`tokens_per_second` 与 `post_stream_wait_seconds` 供前端流式输出范式控制逐 token 打印速率与打印完成后的停留秒数）。服务只返回配置并按整块停留基准计算单题内时间指标，具体播放范式与静默准备由前端控制。
 
 ## HTTP 契约
@@ -170,7 +170,7 @@ data: {"type":"task_completed","itemId":101,"status":"SUCCEEDED"}
 
 #### 用真实 Ollama 检验播放时序
 
-先在 `engine/.env` 配置只读题库连接和本机 Ollama 地址，确认配置中的每个 ID 都可以用于推理。在 `engine/` 目录运行以下 PowerShell 命令。普通 `pytest` 默认跳过该测试。
+先在 `benchmark/.env` 配置只读题库连接和本机 Ollama 地址，确认配置中的每个 ID 都可以用于推理。在 `benchmark/` 目录运行以下 PowerShell 命令。普通 `pytest` 默认跳过该测试。
 
 ```powershell
 $env:BENCHMARK_LIVE = "1"

@@ -59,7 +59,7 @@ def main() -> int:
             return 0
 
         if not dsn:
-            parser.error("请在 engine/.env 设置 BENCHMARK_DATABASE_URL")
+            parser.error("请在 benchmark/.env 设置 BENCHMARK_DATABASE_URL")
         config = Experiment.load(args.config)
         example = load_example(dsn, args.item_id)
         logs = ROOT / "logs"

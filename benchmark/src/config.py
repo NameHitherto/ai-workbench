@@ -1,10 +1,16 @@
+import os
 import tomllib
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ROOT = Path(__file__).resolve().parents[2]
+_SOURCE_ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(
+    os.environ.get(
+        "BENCHMARK_HOME", _SOURCE_ROOT if (_SOURCE_ROOT / "configs").is_dir() else Path.cwd()
+    )
+).resolve()
 
 
 class Settings(BaseModel):

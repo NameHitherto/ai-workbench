@@ -20,13 +20,13 @@
 
 ## 基准适配
 
-[LogiQA2 适配器](src/benchmark/adapters/logiqa2/adapter.py) 负责只读加载题组、冻结提示词和选择推理图。HTTP、CLI、Inspect 共用同一个 [LangGraph 图](src/benchmark/adapters/logiqa2/direct.py)。引擎统一负责预加载、实验生命周期、流式分块和轨迹存储。
+[LogiQA2 适配器](src/adapters/logiqa2/adapter.py) 负责只读加载题组、冻结提示词和选择推理图。HTTP、CLI、Inspect 共用同一个 [LangGraph 图](src/adapters/logiqa2/direct.py)。引擎统一负责预加载、实验生命周期、流式分块和轨迹存储。
 
-接入新基准时实现[适配器与题组协议](src/benchmark/adapters/base.py)，提供自己的题目结构、读取逻辑、提示词和推理策略。在 [API 入口](src/benchmark/api/app.py) 注册适配器和两种题目响应类型，按基准标识配置 `configs/<基准>/experiment.toml`。只有注册过的基准会生成路由和 OpenAPI 文档。数据库中的 `dataset_id` 表示该基准下的一份数据集。
+接入新基准时实现[适配器与题组协议](src/adapters/base.py)，提供自己的题目结构、读取逻辑、提示词和推理策略。在 [API 入口](src/api/app.py) 注册适配器和两种题目响应类型，按基准标识配置 `configs/<基准>/experiment.toml`。只有注册过的基准会生成路由和 OpenAPI 文档。数据库中的 `dataset_id` 表示该基准下的一份数据集。
 
 ## 运行环境
 
-安装 Python 3.12 和 uv，进入本项目根目录（仓库中的 `engine/`），执行 `uv sync --locked` 安装锁定的依赖。下文命令均在该目录执行。
+安装 Python 3.12 和 uv，进入本项目根目录（仓库中的 `benchmark/`），执行 `uv sync --locked` 安装锁定的依赖。下文命令均在该目录执行。
 
 | 操作 | 需要的外部服务 |
 | --- | --- |
@@ -41,7 +41,7 @@
 
 ## 题库契约
 
-AI Workbench 平台负责导入和维护题库。默认数据库名为 `ai_workbench`。已有部署请在数据迁移后同步更新 `engine/.env` 中的连接地址，保留只读账号。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/benchmark/adapters/logiqa2/repository.py)。
+AI Workbench 平台负责导入和维护题库。默认数据库名为 `interview_guide`。已有部署请在数据迁移后同步更新 `benchmark/.env` 中的连接地址，保留只读账号。引擎通过本目录 `.env` 中的 `BENCHMARK_DATABASE_URL` 只读连接 PostgreSQL，按以下条件[读取 LogiQA2 题目](src/adapters/logiqa2/repository.py)。
 
 - `--item-id` 对应 `public.benchmark_item.id`。通过 `dataset_id` 关联 `public.benchmark_dataset.id`。
 - 数据集须满足 `benchmark_code = 'LOGIQA2'`、`status = 'READY'` 且 `content_sha256 IS NOT NULL`。
@@ -56,7 +56,7 @@ AI Workbench 平台负责导入和维护题库。默认数据库名为 `ai_workb
 uv run inspect view --host 127.0.0.1 --port 7575
 ```
 
-打开 [Inspect View](http://127.0.0.1:7575/) 查看 `logs/*.eval`。保持终端运行，按 Ctrl+C 停止。页面只用于复盘，运行新实验请在另一个终端进入 `engine/`。
+打开 [Inspect View](http://127.0.0.1:7575/) 查看 `logs/*.eval`。保持终端运行，按 Ctrl+C 停止。页面只用于复盘，运行新实验请在另一个终端进入 `benchmark/`。
 
 ## 连接题库和本地模型
 
@@ -67,7 +67,7 @@ uv run inspect view --host 127.0.0.1 --port 7575
 CREATE ROLE benchmark_reader LOGIN;
 \password benchmark_reader
 ALTER ROLE benchmark_reader SET default_transaction_read_only = on;
-GRANT CONNECT ON DATABASE ai_workbench TO benchmark_reader;
+GRANT CONNECT ON DATABASE interview_guide TO benchmark_reader;
 GRANT USAGE ON SCHEMA public TO benchmark_reader;
 GRANT SELECT (id, task, language, split, content_sha256, benchmark_code, status)
   ON public.benchmark_dataset TO benchmark_reader;
@@ -85,7 +85,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 
 ## 单题与复盘
 
-确认 PostgreSQL 正在运行，且 `engine/.env` 已设置 `BENCHMARK_DATABASE_URL`。把 123 替换为真实题目 ID，按需选择一条命令。要生成可复盘的评分记录，请运行第三条。
+确认 PostgreSQL 正在运行，且 `benchmark/.env` 已设置 `BENCHMARK_DATABASE_URL`。把 123 替换为真实题目 ID，按需选择一条命令。要生成可复盘的评分记录，请运行第三条。
 
 ```powershell
 uv run benchmark run --item-id 123 --dry-run

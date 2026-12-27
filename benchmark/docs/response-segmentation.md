@@ -1,6 +1,6 @@
 # 模型输出的限长分块
 
-[示例实验](../configs/logiqa2/experiment.toml) 使用 [`bounded_paragraph`](../src/benchmark/responses/segmenters/bounded_paragraph.py)，默认范围为 **30～160 个字符**。最大值是文本块的硬上限。最小值用于合并短段和预留尾块，无法同时满足约束时允许短块。优先保留完整段落，其次保留整句。单句长于上限时允许句内切分。切分不截掉剩余文字，也不请求模型改写。
+[示例实验](../configs/logiqa2/experiment.toml) 使用 [`bounded_paragraph`](../src/responses/segmenters/bounded_paragraph.py)，默认范围为 **30～160 个字符**。最大值是文本块的硬上限。最小值用于合并短段和预留尾块，无法同时满足约束时允许短块。优先保留完整段落，其次保留整句。单句长于上限时允许句内切分。切分不截掉剩余文字，也不请求模型改写。
 
 ## 配置
 
@@ -22,7 +22,7 @@ hide_control_tokens = true
 
 ### 1. 先确定哪些文字已经稳定
 
-沿用 [现有空行规则](../src/benchmark/responses/segmenters/paragraph.py)，兼容 LF、CRLF、空格行和制表符行。每段去除首尾空白，丢弃空段，段内单换行原样保留。相邻段落在同一块内以 `\n\n` 分隔。流中暂时保留末尾未定的空白，等下一个非空字符到达后再判断它是段内空白还是段间分隔。无需等整个长段生成完毕。
+沿用 [现有空行规则](../src/responses/segmenters/paragraph.py)，兼容 LF、CRLF、空格行和制表符行。每段去除首尾空白，丢弃空段，段内单换行原样保留。相邻段落在同一块内以 `\n\n` 分隔。流中暂时保留末尾未定的空白，等下一个非空字符到达后再判断它是段内空白还是段间分隔。无需等整个长段生成完毕。
 
 用 `S` 表示规范化展示文本。切点由一对位置 `(e, j)` 表示，本块取 `S[:e]`，块间空白为 `S[e:j]`，下块从 `j` 开始。后一块的 `separatorBefore` 记录分隔符，首块或直接续接时为空串。按序拼接 `separatorBefore + text` 可还原该连续通道的 `S`。原始流和聚合响应继续单独保存。
 
@@ -62,7 +62,7 @@ hide_control_tokens = true
 
 ## 离线验证
 
-从本地 `engine/logs/**/response.json` 读取 197 份记录，只取无错误、`done_reason = stop` 且无工具调用的 187 份。按 `(thinking, content)` 整对去重后剩 135 份，对应 19 段非空思考和 135 段非空正文。核对了原始 `response.ndjson` 与聚合文本。通过 [ResponsePipeline](../src/benchmark/responses/pipeline.py) 分别用两种策略重放，没有向模型发起新请求。
+从本地 `benchmark/logs/**/response.json` 读取 197 份记录，只取无错误、`done_reason = stop` 且无工具调用的 187 份。按 `(thinking, content)` 整对去重后剩 135 份，对应 19 段非空思考和 135 段非空正文。核对了原始 `response.ndjson` 与聚合文本。通过 [ResponsePipeline](../src/responses/pipeline.py) 分别用两种策略重放，没有向模型发起新请求。
 
 ### 阈值比较
 
@@ -98,7 +98,7 @@ hide_control_tokens = true
 
 ## 回归验证
 
-在 `engine/` 下执行 `uv run pytest -q tests/test_bounded_paragraph.py tests/test_responses.py tests/test_api.py`。这组测试使用模拟响应，不依赖历史日志、数据库或本机 Ollama。
+在 `benchmark/` 下执行 `uv run pytest -q tests/test_bounded_paragraph.py tests/test_responses.py tests/test_api.py`。这组测试使用模拟响应，不依赖历史日志、数据库或本机 Ollama。
 
 - [限长切分测试](../tests/test_bounded_paragraph.py) 覆盖长度边界、分隔符重组、跨事件控制标记、随机分片、通道切换和工具调用。[原策略测试](../tests/test_responses.py) 保留空行即发送、长段不拆分的检查。
 - [API 测试](../tests/test_api.py) 覆盖两种发送模式、配置冻结、失败与取消、原始响应保留，以及 SSE 与 `blocks.ndjson` 一致性。

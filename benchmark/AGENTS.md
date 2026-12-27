@@ -1,10 +1,10 @@
 # Benchmark 实验引擎开发规则
 
-本文件适用于 `engine/`。使用 Python 3.12 和 uv，以下路径和命令均相对于本目录。
+本文件适用于 `benchmark/`。使用 Python 3.12 和 uv，以下路径和命令均相对于本目录。
 
 ## 开发与验证
 
-- 核心包位于 `src/benchmark/`，命令入口为 `benchmark.cli:main`。依赖由 `pyproject.toml` 和 `uv.lock` 管理。
+- 核心包位于 `src/`，命令入口为 `benchmark.cli:main`。依赖由 `pyproject.toml` 和 `uv.lock` 管理。
 - 实验配置放在 `configs/`，提示词放在 `prompts/`。本地连接信息使用本目录的 `.env`，不要提交凭据或 `logs/` 下的实验记录。
 - 修改 Python 代码后运行以下检查。测试使用模拟数据和响应，无需启动面试平台、PostgreSQL 或 Ollama。
 

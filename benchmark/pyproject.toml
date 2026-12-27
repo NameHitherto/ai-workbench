@@ -20,11 +20,14 @@ dev = ["pytest>=8,<10", "ruff>=0.12,<1"]
 benchmark = "benchmark.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.9,<0.12"]
-build-backend = "uv_build"
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
 
-[tool.uv.build-backend]
-module-name = "benchmark"
+[tool.setuptools]
+package-dir = {benchmark = "src"}
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint.isort]
+known-first-party = ["benchmark"]
