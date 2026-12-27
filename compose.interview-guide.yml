@@ -69,17 +69,17 @@ services:
       POSTGRES_DB: interview_guide
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      
+
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      
+
       APP_STORAGE_ENDPOINT: http://rustfs:9000
       APP_STORAGE_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Set RustFS credentials}
       APP_STORAGE_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Set RustFS credentials}
       APP_STORAGE_BUCKET: ${APP_STORAGE_BUCKET:-interview-guide}
       APP_STORAGE_REGION: ${APP_STORAGE_REGION:-us-east-1}
       APP_STORAGE_AUTO_CREATE_BUCKET: "true"
-      
+
       AI_BAILIAN_API_KEY: ${AI_BAILIAN_API_KEY:-}
       APP_AI_DEFAULT_PROVIDER: ${APP_AI_DEFAULT_PROVIDER:-dashscope}
       AI_MODEL: ${AI_MODEL:-qwen3.8-flash}

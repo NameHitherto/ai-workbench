@@ -19,17 +19,17 @@ export function formatDate(
   }
 ): string {
   if (!dateStr) return '-';
-  
+
   const date = new Date(dateStr);
   if (isNaN(date.getTime())) return '-';
-  
+
   const defaultOptions: Intl.DateTimeFormatOptions = {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
     ...options
   };
-  
+
   return date.toLocaleDateString('zh-CN', defaultOptions);
 }
 
@@ -56,4 +56,3 @@ export function formatDateOnly(dateStr: string | null | undefined): string {
     day: '2-digit'
   });
 }
-
