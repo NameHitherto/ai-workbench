@@ -17,17 +17,27 @@ git -C interview-guide remote add upstream https://github.com/Snailclimb/intervi
 
 ## Docker
 
-仅根目录的 compose.interview-guide.yml 和 compose.benchmark.yml 用于启动。子项目 Compose 只作声明。使用 PowerShell 7，在根目录执行。首次构建和代码变更后指定 -Build。
+在根目录任选一条命令启动。首次运行自动构建，代码变更后加 `--build`。两份配置均可直接用 Docker Compose 执行。
 
-~~~powershell
-./scripts/services.ps1 interview-guide -Build
-./scripts/services.ps1 benchmark -Build
+~~~sh
+docker compose -f compose.interview-guide.yml up -d --wait
+docker compose -f compose.benchmark.yml up -d --wait
 ~~~
 
-- [面试平台](http://127.0.0.1/) 提供面试、网络代理设置、LogiQA2 数据集下载与题库浏览。前端通过 Nginx 访问 Java。容器中的本机代理地址使用 host.docker.internal 加原端口。
-- [实验前端](http://127.0.0.1:5174/) 通过同源 /engine/api/v1 访问 Python。设置 benchmark/configs/logiqa2/experiment.toml 的题目 ID 和 benchmark/configs/direct.toml 的本机模型。请保持单进程运行，不对公网开放。
-- 可直接启动 benchmark。脚本仅拉起或复用面试侧 PostgreSQL 并授权。缺少题库时可查看历史记录，启动面试平台并导入数据后重试。若手动执行过迁移，运行 ./scripts/services.ps1 benchmark grant 补齐授权。
-- 执行 ./scripts/services.ps1 benchmark stop 或 ./scripts/services.ps1 interview-guide stop 分别停用应用。均保留题库。两边都停用后可执行 docker compose -f compose.interview-guide.yml stop postgres。禁止在停用应用时删除数据卷。
+- [面试平台](http://127.0.0.1/) 提供面试、网络代理设置、LogiQA2 数据集下载与题库浏览。容器访问宿主机代理时使用 host.docker.internal 加原端口。
+- [实验前端](http://127.0.0.1:5174/) 通过同源 /engine/api/v1 访问 Python。在 benchmark/configs/logiqa2/experiment.toml 设置题目 ID，在 benchmark/configs/direct.toml 设置本机模型。请保持单进程运行，不对公网开放。
+- 先启动 benchmark 只会启动 PostgreSQL、一次性授权任务和实验前后端。空库也能查看历史记录。启动面试平台后，Flyway 建表，授权任务自动补齐只读权限。导入数据集后可重试实验。授权容器以状态码 0 退出属正常现象。
+
+两个入口通过 [共享服务定义](docker/dataset.yml) 复用同一 `awb-guide` 项目中的 `postgres` 和原有数据卷。子项目 Compose 只作声明。请使用相同项目名，避免单独传入不同的 `-p`。Compose 可能将另一份文件的服务提示为 orphan，请勿使用 `--remove-orphans`。
+
+**单独停止应用时指定服务名**，直接执行整份配置的 `stop` 或 `down` 会影响另一侧正在使用的数据库。确认实验已结束后按需执行以下命令。
+
+~~~sh
+docker compose -f compose.benchmark.yml stop benchmark-frontend engine
+docker compose -f compose.interview-guide.yml stop frontend app redis rustfs
+# 两边都停用后再停库
+docker compose -f compose.interview-guide.yml stop postgres
+~~~
 
 ## 验证
 

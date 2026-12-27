@@ -1,4 +1,4 @@
-# 仅声明服务。通过根目录 scripts/services.ps1 启动。
+# 仅声明服务。通过根目录 compose.benchmark.yml 启动。
 services:
   engine:
     build: .

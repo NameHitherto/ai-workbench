@@ -29,7 +29,7 @@ uv run --no-project scripts/copy_database.py awb-source awb-guide-postgres-1 --v
 uv run --with boto3 --with python-dotenv scripts/copy_objects.py
 Get-Content scripts/storage.sql -Raw | docker compose -f compose.interview-guide.yml exec -T postgres psql -U postgres -d interview_guide -v ON_ERROR_STOP=1
 uv run --no-project --python 3.12 scripts/verify_files.py $archivedLogs benchmark/logs
-./scripts/services.ps1 interview-guide
+docker compose -f compose.interview-guide.yml up -d --wait
 uv run --project benchmark scripts/verify_history.py
 ~~~
 

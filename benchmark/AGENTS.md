@@ -26,4 +26,4 @@ uv run ruff format --check
 
 - frontend/ 使用 React、TypeScript 和 Vite。仅调用 Python 的 /engine/api/v1 接口。
 - 修改后在 frontend/ 运行 pnpm run build、pnpm run test:benchmark-experiment 和 pnpm run test:e2e。
-- 实验数据与原始日志只保存在 logs/。容器仅经根目录脚本启停。
+- 实验数据与原始日志只保存在 logs/。容器仅经根目录 compose.benchmark.yml 启停。
