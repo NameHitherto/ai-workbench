@@ -13,6 +13,7 @@ services:
 
   engine:
     build: ./benchmark
+    pull_policy: build
     depends_on:
       benchmark-grants:
         condition: service_completed_successfully

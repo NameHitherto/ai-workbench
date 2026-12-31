@@ -239,7 +239,7 @@ def test_lifecycle_trace_and_request_parity(env, tmp_path):
     config = Experiment.load(env.config)
     with TestClient(env.app) as client:
         paths = client.get("/openapi.json").json()["paths"]
-        assert len(paths) == 6 and BASE not in paths
+        assert sum(path.startswith(BASE + "/") for path in paths) == 6 and BASE not in paths
         assert paths[PREPARE]["post"]["summary"] == "实验准备"
         assert client.get(BASE + "/latest/trace").status_code == 404
         data = prepare(client)
@@ -356,6 +356,15 @@ def test_only_registered_paths_are_routable(env):
     with TestClient(env.app) as client:
         paths = client.get("/openapi.json").json()["paths"]
         assert set(paths) == {
+            "/engine/api/v1/eeg/check",
+            "/engine/api/v1/eeg/launch",
+            "/engine/api/v1/eeg/status",
+            "/engine/api/v1/eeg/calibrations",
+            "/engine/api/v1/eeg/recordings",
+            "/engine/api/v1/eeg/recordings/{recordingId}/stop",
+            "/engine/api/v1/eeg/analyses",
+            "/engine/api/v1/eeg/analyses/{analysisId}/events",
+            "/engine/api/v1/eeg/analyses/{analysisId}/stop",
             PREPARE,
             BASE + "/{runId}/start",
             BASE + "/{runId}/items/{itemId}/execute",

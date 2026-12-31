@@ -11,9 +11,11 @@ from ..adapters.base import BenchmarkAdapter
 from ..adapters.logiqa2.adapter import LogiQA2Adapter
 from ..adapters.logiqa2.items import LogiQA2Snapshot
 from ..config import ROOT
+from ..eeg.service import EEGService
 from ..experiments.service import ExperimentService
 from ..experiments.state import ExperimentError
 from ..models.ollama.client import Ollama
+from .eeg import eeg_router
 from .routes import experiment_router
 from .schemas import ItemTrace, PreparedItem
 
@@ -28,6 +30,7 @@ class LogiQA2ItemTrace(LogiQA2Snapshot, ItemTrace):
 
 def create_app(config: Path | None, client: Ollama, dsn: str | None, root: Path) -> FastAPI:
     services: dict[str, ExperimentService] = {}
+    eeg = EEGService(root.parent / "eeg", ROOT / "configs/eeg/local")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -36,12 +39,15 @@ def create_app(config: Path | None, client: Ollama, dsn: str | None, root: Path)
         try:
             yield
         finally:
+            await eeg.close()
             for service in services.values():
                 if service.active:
                     await service.finish(service.active.run.run_id, interrupted=True)
 
     app = FastAPI(title="Benchmark 实验引擎", version="1.0", lifespan=lifespan)
     app.state.services = services
+    app.state.eeg = eeg
+    app.include_router(eeg_router(eeg))
     origins = os.getenv("BENCHMARK_CORS_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174")
     app.state.origins = [origin.strip() for origin in origins.split(",") if origin.strip()]
     app.add_middleware(
@@ -59,6 +65,12 @@ def create_app(config: Path | None, client: Ollama, dsn: str | None, root: Path)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/engine/api/v1/eeg/"):
+            fields = [".".join(map(str, e["loc"][1:])) for e in exc.errors()]
+            return JSONResponse(
+                {"code": 422, "message": "脑电请求参数无效", "data": {"fields": fields}},
+                status_code=422,
+            )
         message = "实验 ID 或题目 ID 格式错误"
         if any(error["loc"][0] == "body" for error in exc.errors()):
             if request.url.path.endswith(("/prepare", "/start")):
