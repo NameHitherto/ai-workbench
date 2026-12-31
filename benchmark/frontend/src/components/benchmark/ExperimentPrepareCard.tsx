@@ -22,7 +22,13 @@ import type {
   PreparedExperiment,
   TriggerBindingConfig,
 } from '../../types/benchmarkExperiment';
+import type {
+  EegCalibrationState,
+  EegCheckReport,
+  EegModelKey,
+} from '../../types/eeg';
 import { formatLanguageLabel } from './benchmarkHelpers';
+import EegPrepareSection from './EegPrepareSection';
 import {
   buildHealthCheckStages,
   formatDurationMs,
@@ -36,6 +42,27 @@ export interface PrepareFailureState {
   stage?: string;
   health?: ExperimentHealthMap;
   activeRunId?: string;
+}
+
+export interface PrepareEegConfigProps {
+  checked: boolean;
+  checkReport: EegCheckReport | null;
+  rechecking: boolean;
+  recheckError: string;
+  onRecheck: () => void;
+  recordEeg: boolean;
+  onToggleRecordEeg: (checked: boolean) => void;
+  calibration: EegCalibrationState | null;
+  calibrationSeconds: number;
+  onChangeCalibrationSeconds: (seconds: number) => void;
+  calibratingRequest: boolean;
+  calibrationError: string;
+  onStartCalibration: () => void;
+  enableAnalysis: boolean;
+  onToggleEnableAnalysis: (checked: boolean) => void;
+  analysisModels: EegModelKey[];
+  onChangeAnalysisModels: (models: EegModelKey[]) => void;
+  startBlocker: string | null;
 }
 
 interface ExperimentPrepareCardProps {
@@ -53,6 +80,7 @@ interface ExperimentPrepareCardProps {
   triggerBinding: TriggerBindingConfig;
   onChangeTriggerBinding: (binding: TriggerBindingConfig) => void;
   canRetry: boolean;
+  eeg?: PrepareEegConfigProps;
   onStartExperiment: () => void;
   onResolveConflictAndRetry: (activeRunId: string) => void;
   onCancelPrepared: (runId: string) => void;
@@ -73,6 +101,7 @@ export default function ExperimentPrepareCard({
   triggerBinding,
   onChangeTriggerBinding,
   canRetry,
+  eeg,
   onStartExperiment,
   onResolveConflictAndRetry,
   onCancelPrepared,
@@ -226,7 +255,7 @@ export default function ExperimentPrepareCard({
           </span>
           <button
             type="button"
-            disabled={busy || prepared.items.length === 0}
+            disabled={busy || prepared.items.length === 0 || Boolean(eeg?.startBlocker)}
             onClick={onStartExperiment}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-md shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
           >
@@ -238,10 +267,37 @@ export default function ExperimentPrepareCard({
         <p className="text-xs text-slate-500 dark:text-slate-400">
           如需修改被试 ID，请先取消本次准备。
         </p>
+        {eeg?.startBlocker && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">{eeg.startBlocker}</p>
+        )}
         {startError && (
           <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{startError}</p>
         )}
       </div>
+
+      {/* EEG 采集系统配置模块（仅在控制台完成连通性校验后显示） */}
+      {eeg?.checked && eeg.checkReport && (
+        <EegPrepareSection
+          participantId={prepared.participantId}
+          checkReport={eeg.checkReport}
+          rechecking={eeg.rechecking}
+          recheckError={eeg.recheckError}
+          onRecheck={eeg.onRecheck}
+          recordEeg={eeg.recordEeg}
+          onToggleRecordEeg={eeg.onToggleRecordEeg}
+          calibration={eeg.calibration}
+          calibrationSeconds={eeg.calibrationSeconds}
+          onChangeCalibrationSeconds={eeg.onChangeCalibrationSeconds}
+          calibratingRequest={eeg.calibratingRequest}
+          calibrationError={eeg.calibrationError}
+          onStartCalibration={eeg.onStartCalibration}
+          enableAnalysis={eeg.enableAnalysis}
+          onToggleEnableAnalysis={eeg.onToggleEnableAnalysis}
+          analysisModels={eeg.analysisModels}
+          onChangeAnalysisModels={eeg.onChangeAnalysisModels}
+          disabled={busy}
+        />
+      )}
 
       {/* 五阶段健康矩阵 */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Brain,
@@ -25,10 +25,17 @@ import type {
   TriggerBindingConfig,
 } from '../../types/benchmarkExperiment';
 import type {
+  ActiveEegRun,
+  EegCalibrationState,
   EegCheckReport,
+  EegModelKey,
 } from '../../types/eeg';
 import {
+  DEFAULT_CALIBRATION_SECONDS,
   DEFAULT_EEG_INSTALL_DIR,
+  DEFAULT_EEG_MODELS,
+  getEegStartBlocker,
+  isCalibrationRunning,
   isValidWindowsInstallDir,
 } from './eegHelpers';
 import EegSystemPanel from './EegSystemPanel';
@@ -65,6 +72,13 @@ function saveInstallDir(value: string): void {
   }
 }
 
+function createRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `eeg-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
 export default function ExperimentEntryPanel() {
   const [eegInstallDir, setEegInstallDir] = useState<string>(loadSavedInstallDir);
   const [eegCheckedDir, setEegCheckedDir] = useState<string>('');
@@ -74,6 +88,13 @@ export default function ExperimentEntryPanel() {
   const [eegLaunching, setEegLaunching] = useState(false);
   const [eegLaunchMessage, setEegLaunchMessage] = useState('');
   const [eegLaunchError, setEegLaunchError] = useState('');
+  const [recordEeg, setRecordEeg] = useState(false);
+  const [enableAnalysis, setEnableAnalysis] = useState(false);
+  const [analysisModels, setAnalysisModels] = useState<EegModelKey[]>(DEFAULT_EEG_MODELS);
+  const [eegCalibration, setEegCalibration] = useState<EegCalibrationState | null>(null);
+  const [calibrationSeconds, setCalibrationSeconds] = useState<number>(DEFAULT_CALIBRATION_SECONDS);
+  const [calibratingRequest, setCalibratingRequest] = useState(false);
+  const [calibrationError, setCalibrationError] = useState('');
 
   const [preparing, setPreparing] = useState(false);
   const [resolvingConflict, setResolvingConflict] = useState(false);
@@ -94,6 +115,7 @@ export default function ExperimentEntryPanel() {
     showBlockWaitProgress: boolean;
     triggerBinding: TriggerBindingConfig;
     participantId: string;
+    eegRun: ActiveEegRun | null;
   } | null>(null);
   const [lastManifest, setLastManifest] = useState<ExperimentManifest | null>(null);
   const [lastSession, setLastSession] = useState<CapturedExperimentSession | null>(null);
@@ -116,6 +138,17 @@ export default function ExperimentEntryPanel() {
   const eegChecked = Boolean(
     eegCheckReport?.controllerOnline && eegCheckedDir === eegInstallDir.trim(),
   );
+  const eegStartBlocker = prepared
+    ? getEegStartBlocker({
+        eegChecked,
+        checkReport: eegCheckReport,
+        participantId: prepared.participantId,
+        recordEeg,
+        enableAnalysis,
+        calibration: eegCalibration,
+        analysisModels,
+      })
+    : null;
 
   const handleChangeEegInstallDir = (value: string) => {
     setEegInstallDir(value);
@@ -124,6 +157,7 @@ export default function ExperimentEntryPanel() {
       setEegCheckError('');
       setEegLaunchMessage('');
       setEegLaunchError('');
+      setEegCalibration(null);
     }
   };
 
@@ -141,6 +175,10 @@ export default function ExperimentEntryPanel() {
       if (report.controllerOnline) {
         setEegCheckedDir(targetDir);
         saveInstallDir(targetDir);
+        const status = await eegApi.getEegStatus().catch(() => null);
+        if (status) {
+          setEegCalibration(status.calibration);
+        }
       } else {
         setEegCheckedDir('');
       }
@@ -179,6 +217,58 @@ export default function ExperimentEntryPanel() {
       setEegLaunching(false);
     }
   }, [eegChecked, eegInstallDir]);
+
+  const handleStartCalibration = useCallback(async () => {
+    if (!prepared) {
+      return;
+    }
+    setCalibratingRequest(true);
+    setCalibrationError('');
+    try {
+      const cal = await eegApi.startEegCalibration(prepared.participantId, calibrationSeconds);
+      setEegCalibration(cal);
+    } catch (err) {
+      setCalibrationError(getErrorMessage(err));
+    } finally {
+      setCalibratingRequest(false);
+    }
+  }, [prepared, calibrationSeconds]);
+
+  // ICA 校准进行中时轮询 /eeg/status 实时更新进度
+  const calibrationActive = isCalibrationRunning(eegCalibration?.status);
+  useEffect(() => {
+    if (!calibrationActive) {
+      return;
+    }
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const poll = async () => {
+      try {
+        const status = await eegApi.getEegStatus();
+        if (cancelled) {
+          return;
+        }
+        setEegCalibration(status.calibration);
+        if (isCalibrationRunning(status.calibration?.status)) {
+          timerId = window.setTimeout(() => void poll(), 1500);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setCalibrationError(getErrorMessage(err));
+          timerId = window.setTimeout(() => void poll(), 2500);
+        }
+      }
+    };
+
+    timerId = window.setTimeout(() => void poll(), 1200);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [calibrationActive, eegCalibration?.calibrationId]);
 
   const handlePrepare = async () => {
     if (!validId) return;
@@ -276,13 +366,53 @@ export default function ExperimentEntryPanel() {
     if (!prepared || starting || cancellingPrepared) {
       return;
     }
+    if (eegStartBlocker) {
+      setStartError(eegStartBlocker);
+      return;
+    }
     setStarting(true);
     setStartError('');
     // 在点击事件中申请全屏，浏览器拒绝时仍可使用播放器遮罩。
     const fullscreen = !document.fullscreenElement
       ? document.documentElement.requestFullscreen?.().catch(() => undefined)
       : undefined;
+
+    let startedRecordingId: string | null = null;
+    let startedAnalysisId: string | null = null;
+    let eegRun: ActiveEegRun | null = null;
+
     try {
+      if (eegChecked && (recordEeg || enableAnalysis)) {
+        if (recordEeg) {
+          const recording = await eegApi.startEegRecording(
+            prepared.participantId,
+            createRequestId(),
+          );
+          startedRecordingId = recording.recordingId;
+        }
+        if (enableAnalysis) {
+          const calId = eegCalibration?.calibrationId;
+          if (!calId) {
+            throw new Error('缺少当前被试的 ICA 校准标识，请先完成校准');
+          }
+          const analysis = await eegApi.startEegAnalysis(
+            prepared.participantId,
+            calId,
+            analysisModels,
+          );
+          startedAnalysisId = analysis.analysisId;
+        }
+        eegRun = {
+          installDir: eegInstallDir.trim(),
+          recordingEnabled: recordEeg,
+          recordingId: startedRecordingId,
+          calibrationId: enableAnalysis ? (eegCalibration?.calibrationId ?? null) : null,
+          analysisEnabled: enableAnalysis,
+          analysisId: startedAnalysisId,
+          analysisModels: enableAnalysis ? [...analysisModels] : [],
+        };
+      }
+
       const started = await benchmarkExperimentApi.startLogiQa2Experiment(prepared.runId, prepared.participantId);
       if (started.runId !== prepared.runId || started.participantId !== prepared.participantId) {
         throw new Error('引擎返回的实验或被试 ID 不一致，请核对后重试');
@@ -301,9 +431,16 @@ export default function ExperimentEntryPanel() {
         showBlockWaitProgress,
         triggerBinding,
         participantId: started.participantId,
+        eegRun,
       });
       setPrepared(null);
     } catch (err) {
+      if (startedAnalysisId) {
+        await eegApi.stopEegAnalysis(startedAnalysisId).catch(() => undefined);
+      }
+      if (startedRecordingId) {
+        await eegApi.stopEegRecording(startedRecordingId).catch(() => undefined);
+      }
       setStartError(getErrorMessage(err));
       if (fullscreen) {
         await fullscreen;
@@ -458,6 +595,26 @@ export default function ExperimentEntryPanel() {
         triggerBinding={triggerBinding}
         onChangeTriggerBinding={setTriggerBinding}
         canRetry={validId}
+        eeg={{
+          checked: eegChecked,
+          checkReport: eegCheckReport,
+          rechecking: eegChecking,
+          recheckError: eegCheckError,
+          onRecheck: () => void handleCheckEeg(),
+          recordEeg,
+          onToggleRecordEeg: setRecordEeg,
+          calibration: eegCalibration,
+          calibrationSeconds,
+          onChangeCalibrationSeconds: setCalibrationSeconds,
+          calibratingRequest,
+          calibrationError,
+          onStartCalibration: () => void handleStartCalibration(),
+          enableAnalysis,
+          onToggleEnableAnalysis: setEnableAnalysis,
+          analysisModels,
+          onChangeAnalysisModels: setAnalysisModels,
+          startBlocker: eegStartBlocker,
+        }}
         onStartExperiment={handleStartExperiment}
         onResolveConflictAndRetry={(runId) => void handleResolveConflictAndRetry(runId)}
         onCancelPrepared={(runId) => void handleCancelPrepared(runId)}
@@ -563,6 +720,7 @@ export default function ExperimentEntryPanel() {
           showBlockWaitProgress={activeRun.showBlockWaitProgress}
           triggerBinding={activeRun.triggerBinding}
           participantId={activeRun.participantId}
+          eegRun={activeRun.eegRun}
           onFinished={handleExperimentFinished}
         />
       )}

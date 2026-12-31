@@ -8,7 +8,8 @@ import {
   OctagonX,
   Wrench,
 } from 'lucide-react';
-import { benchmarkExperimentApi } from '../../api/benchmarkExperiment';
+import { benchmarkExperimentApi, EngineApiError } from '../../api/benchmarkExperiment';
+import { eegApi } from '../../api/eeg';
 import type {
   CapturedExperimentSession,
   ExperimentBlockEvent,
@@ -18,7 +19,19 @@ import type {
   PreparedExperiment,
   TriggerBindingConfig,
 } from '../../types/benchmarkExperiment';
+import type {
+  ActiveEegRun,
+  EegAnalysisEvent,
+  EegRunLogPayload,
+  EegSessionCapture,
+} from '../../types/eeg';
 import { formatOptionLetter } from './benchmarkHelpers';
+import {
+  extractRecordingFromErrorData,
+  formatEegGapReason,
+  formatEegQualityReason,
+} from './eegHelpers';
+import EegRealtimeBar, { type EegRealtimeAlert } from './EegRealtimeBar';
 import {
   formatBlockChannelMeta,
   getBlockDisplayText,
@@ -54,6 +67,7 @@ interface ExperimentPlayerOverlayProps {
   showBlockWaitProgress?: boolean;
   triggerBinding?: TriggerBindingConfig;
   participantId: string;
+  eegRun?: ActiveEegRun | null;
   onFinished: (
     manifest: ExperimentManifest | null,
     session: CapturedExperimentSession,
@@ -251,6 +265,7 @@ export default function ExperimentPlayerOverlay({
   showBlockWaitProgress = false,
   triggerBinding = DEFAULT_TRIGGER_BINDING,
   participantId,
+  eegRun = null,
   onFinished,
 }: ExperimentPlayerOverlayProps) {
   const initialPlayback = resolvePlaybackConfig(experiment.playback);
@@ -267,8 +282,17 @@ export default function ExperimentPlayerOverlay({
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => Boolean(document.fullscreenElement));
   const [interrupting, setInterrupting] = useState(false);
   const [headerVisible, setHeaderVisible] = useState(false);
+  const [eegStreamStatus, setEegStreamStatus] = useState<
+    'connecting' | 'loading' | 'running' | 'error' | 'stopped'
+  >('connecting');
+  const [latestEegPrediction, setLatestEegPrediction] = useState<EegAnalysisEvent | null>(null);
+  const [latestEegAlert, setLatestEegAlert] = useState<EegRealtimeAlert | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const eegStreamAbortRef = useRef<AbortController | null>(null);
+  const eegAnalysisEventsRef = useRef<EegAnalysisEvent[]>([]);
+  const eegRunRef = useRef<ActiveEegRun | null>(eegRun);
+  eegRunRef.current = eegRun;
   const recorderRef = useRef<ExperimentSessionRecorder | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const isHeaderHoveredRef = useRef(false);
@@ -381,6 +405,70 @@ export default function ExperimentPlayerOverlay({
     recorderRef.current?.markInterrupted();
     abortRef.current?.abort();
   }, [interrupting]);
+
+  // 订阅实时走神分析 SSE（使用 setTimeout 0 规避 React 18 StrictMode 双次挂载误中止）
+  useEffect(() => {
+    if (!eegRun?.analysisEnabled || !eegRun.analysisId) {
+      return;
+    }
+    const analysisId = eegRun.analysisId;
+    const controller = new AbortController();
+    eegStreamAbortRef.current = controller;
+    let started = false;
+
+    const timer = window.setTimeout(() => {
+      started = true;
+      setEegStreamStatus('connecting');
+      void eegApi.streamEegAnalysisEvents(analysisId, {
+        signal: controller.signal,
+        onEvent(event) {
+          eegAnalysisEventsRef.current.push(event);
+          if (event.type === 'starting') {
+            setEegStreamStatus('loading');
+          } else if (event.type === 'loaded') {
+            setEegStreamStatus('running');
+            setLatestEegAlert(null);
+          } else if (event.type === 'prediction') {
+            setEegStreamStatus('running');
+            setLatestEegPrediction(event);
+            setLatestEegAlert(null);
+          } else if (event.type === 'quality') {
+            setLatestEegAlert({
+              kind: 'quality',
+              message: formatEegQualityReason(event.reason),
+            });
+          } else if (event.type === 'gap') {
+            setLatestEegAlert({
+              kind: 'gap',
+              message: formatEegGapReason(event.reason),
+            });
+          } else if (event.type === 'error') {
+            setEegStreamStatus('error');
+            setLatestEegAlert({
+              kind: 'error',
+              message: event.reason || '实时走神分析任务异常终止',
+            });
+          } else if (event.type === 'stopped') {
+            setEegStreamStatus('stopped');
+          }
+        },
+        onError(message) {
+          setEegStreamStatus('error');
+          setLatestEegAlert({ kind: 'error', message });
+        },
+      });
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (started) {
+        controller.abort();
+      }
+      if (eegStreamAbortRef.current === controller) {
+        eegStreamAbortRef.current = null;
+      }
+    };
+  }, [eegRun?.analysisEnabled, eegRun?.analysisId]);
 
   // 核心实验任务队列执行器（通过 setTimeout 0 规避 React 18 StrictMode 双次挂载误中止 SSE）
   useEffect(() => {
@@ -614,17 +702,78 @@ export default function ExperimentPlayerOverlay({
         }
       }
 
-      // 结束或提前中断实验，通知引擎收尾落盘
+      // 结束或提前中断实验，先停止 EEG 分析/录制并收集文件路径，再通知引擎收尾落盘
       setPhase('finishing');
       recorder.markFinishRequested();
+      eegStreamAbortRef.current?.abort();
+
+      const activeEeg = eegRunRef.current;
+      let eegLog: EegRunLogPayload | undefined;
+      let eegCapture: EegSessionCapture | undefined;
+
+      if (activeEeg && (activeEeg.recordingEnabled || activeEeg.analysisEnabled)) {
+        if (activeEeg.analysisEnabled && activeEeg.analysisId) {
+          await eegApi.stopEegAnalysis(activeEeg.analysisId).catch(() => undefined);
+        }
+
+        let recordingStatus: string | null = activeEeg.recordingEnabled ? 'unknown' : null;
+        let fileVerified: boolean | null = null;
+        let filePath: string | null = null;
+        let directory: string | null = null;
+        let recordingError: string | null = null;
+
+        if (activeEeg.recordingEnabled && activeEeg.recordingId) {
+          try {
+            const stopped = await eegApi.stopEegRecording(activeEeg.recordingId);
+            recordingStatus = stopped.status;
+            fileVerified = stopped.fileVerified ?? null;
+            filePath = stopped.filePath ?? null;
+            directory = stopped.directory ?? null;
+          } catch (err) {
+            recordingError = err instanceof Error ? err.message : '停止 EEG 录制失败';
+            if (err instanceof EngineApiError) {
+              const partial = extractRecordingFromErrorData(err.rawData);
+              if (partial) {
+                recordingStatus = partial.status ?? recordingStatus;
+                fileVerified = partial.fileVerified ?? false;
+                filePath = partial.filePath ?? null;
+                directory = partial.directory ?? null;
+              }
+            }
+          }
+        }
+
+        eegLog = {
+          installDir: activeEeg.installDir,
+          recordingEnabled: activeEeg.recordingEnabled,
+          recordingId: activeEeg.recordingId,
+          recordingStatus,
+          fileVerified,
+          filePath,
+          directory,
+          recordingError,
+          calibrationId: activeEeg.calibrationId,
+          analysisEnabled: activeEeg.analysisEnabled,
+          analysisId: activeEeg.analysisId,
+          analysisModels: activeEeg.analysisModels,
+        };
+        eegCapture = {
+          ...eegLog,
+          analysisEvents: [...eegAnalysisEventsRef.current],
+        };
+      }
+
       let manifest: ExperimentManifest | null = null;
       let finishError: string | undefined;
       try {
-        manifest = await benchmarkExperimentApi.finishLogiQa2Experiment(experiment.runId);
+        manifest = await benchmarkExperimentApi.finishLogiQa2Experiment(
+          experiment.runId,
+          eegLog ? { eeg: eegLog } : undefined,
+        );
       } catch (err) {
         finishError = err instanceof Error ? err.message : '调用结束实验接口失败';
       }
-      const capturedSession = recorder.finalize(manifest);
+      const capturedSession = recorder.finalize(manifest, eegCapture);
       const willEnterLinearReview =
         Boolean(manifest) &&
         !finishError &&
@@ -914,6 +1063,18 @@ export default function ExperimentPlayerOverlay({
             )}
           </div>
         </main>
+      )}
+
+      {/* 界面下方实时走神分析与 EEG 录制状态栏 */}
+      {eegRun && phase !== 'finishing' && (
+        <EegRealtimeBar
+          recordingEnabled={eegRun.recordingEnabled}
+          analysisEnabled={eegRun.analysisEnabled}
+          models={eegRun.analysisModels}
+          streamStatus={eegStreamStatus}
+          latestPrediction={latestEegPrediction}
+          latestAlert={latestEegAlert}
+        />
       )}
     </div>
   );
