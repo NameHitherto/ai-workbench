@@ -5,3 +5,5 @@
 !src/
 !configs/
 !prompts/
+!eeg-requirements.txt
+configs/eeg/local/
