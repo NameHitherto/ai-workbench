@@ -6,7 +6,15 @@ from uuid import uuid4
 
 from ..tracing.recorder import write_json
 from .rounds import records, round_traces
-from .state import RUN_ID_PATTERN, ExperimentError, ItemSnapshot, Manifest, TaskRecord, now
+from .state import (
+    RUN_ID_PATTERN,
+    EegExperimentLog,
+    ExperimentError,
+    ItemSnapshot,
+    Manifest,
+    TaskRecord,
+    now,
+)
 
 
 def read_json(path: Path):
@@ -141,7 +149,14 @@ class ExperimentStore:
             raise ExperimentError(409, "实验尚未结束")
         return run
 
-    def finish(self, run: Manifest, *, interrupted: bool = False, cancelled: bool = False):
+    def finish(
+        self,
+        run: Manifest,
+        *,
+        interrupted: bool = False,
+        cancelled: bool = False,
+        eeg: EegExperimentLog | None = None,
+    ):
         tasks = []
         for item in read_json(self.run_dir(run) / "items.json"):
             task = self.load_task(run, item["itemId"])
@@ -153,6 +168,8 @@ class ExperimentStore:
                 task.finished_at = now()
                 self.save_task(run, task)
             tasks.append(task)
+        if eeg is not None:
+            run.eeg = eeg
         run.close(tasks, interrupted=interrupted, cancelled=cancelled)
         self.save_run(run)
         self._index(run)

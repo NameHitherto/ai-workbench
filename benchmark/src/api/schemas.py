@@ -2,7 +2,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from ..experiments.state import ItemSnapshot, Manifest, ParticipantId, Record, TaskRecord
+from ..experiments.state import (
+    EegExperimentLog,
+    ItemSnapshot,
+    Manifest,
+    ParticipantId,
+    Record,
+    TaskRecord,
+)
 
 
 class Result[T](BaseModel):
@@ -18,6 +25,10 @@ class ParticipantRequest(BaseModel, extra="forbid"):
 class StartedExperiment(Record):
     run_id: str
     participant_id: str
+
+
+class FinishRequest(Record, extra="forbid"):
+    eeg: EegExperimentLog | None = None
 
 
 class ParticipantRating(Record, strict=True, extra="forbid"):

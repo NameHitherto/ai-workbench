@@ -229,10 +229,41 @@ def test_cancel_before_start_keeps_participant_and_recovers(env):
         assert cancelled["participantId"] == "sub-01"
         assert cancelled["participantStartedAt"] is None
         assert cancelled["status"] == "STOPPED"
+        assert cancelled["eeg"] is None
     with TestClient(env.app) as client:
         trace = client.get(BASE + "/latest/trace").json()["data"]
         assert trace["participantId"] == "sub-01"
         assert trace["participantStartedAt"] is None
+        assert trace["eeg"] is None
+
+
+def test_finish_persists_eeg_recording_path_in_manifest_and_trace(env):
+    eeg_payload = {
+        "installDir": r"C:\Program Files (x86)\Neuracle\Neusen W",
+        "recordingEnabled": True,
+        "recordingId": "a" * 32,
+        "recordingStatus": "stopped",
+        "fileVerified": True,
+        "filePath": r"C:\NeusenData\sub-01\exam-1\data.bdf",
+        "directory": r"C:\NeusenData\sub-01\exam-1",
+        "recordingError": None,
+        "calibrationId": "b" * 32,
+        "analysisEnabled": True,
+        "analysisId": "c" * 32,
+        "analysisModels": ["classic", "labram"],
+    }
+    with TestClient(env.app) as client:
+        run_id = prepare(client)["runId"]
+        prefix = start(client, run_id)
+        bad = client.post(prefix + "/finish", json={"eeg": {"recordingId": "invalid"}})
+        assert bad.status_code == 422
+        assert "脑电" in bad.json()["message"]
+        finished = client.post(prefix + "/finish", json={"eeg": eeg_payload}).json()["data"]
+        assert finished["eeg"] == eeg_payload
+        manifest = env.root / "logiqa2" / "sub-01" / run_id / "manifest.json"
+        assert json.loads(manifest.read_bytes())["eeg"] == eeg_payload
+        trace = client.get(BASE + "/latest/trace").json()["data"]
+        assert trace["eeg"] == eeg_payload
 
 
 def test_lifecycle_trace_and_request_parity(env, tmp_path):

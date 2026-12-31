@@ -1,13 +1,14 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Request
+from fastapi import APIRouter, Body, Depends, Path, Request
 
 from ..experiments.review import ReviewResult
 from ..experiments.service import ExperimentService
 from ..experiments.state import RUN_ID_PATTERN, ExperimentError, Manifest
 from .schemas import (
     ExperimentTrace,
+    FinishRequest,
     ItemTrace,
     ParticipantRequest,
     PreparedExperiment,
@@ -68,8 +69,11 @@ def experiment_router(
         return TaskStream(engine.execute(runId, itemId))
 
     @router.post("/{runId}/finish", summary="结束实验，可提前结束")
-    async def finish(runId: RunId) -> Result[Manifest]:
-        return Result[Manifest](data=await engine.finish(runId))
+    async def finish(
+        runId: RunId,
+        body: Annotated[FinishRequest | None, Body()] = None,
+    ) -> Result[Manifest]:
+        return Result[Manifest](data=await engine.finish(runId, eeg=body.eeg if body else None))
 
     @router.post("/{runId}/review", summary="复核已结束实验的被试评价")
     async def review(runId: RunId, body: ReviewRequest) -> Result[ReviewResult]:

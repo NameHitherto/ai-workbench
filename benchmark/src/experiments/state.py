@@ -61,6 +61,21 @@ class TaskRecord(Record):
         self.error = error
 
 
+class EegExperimentLog(Record, extra="forbid"):
+    install_dir: str | None = Field(default=None, max_length=512)
+    recording_enabled: bool = False
+    recording_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    recording_status: str | None = Field(default=None, max_length=32)
+    file_verified: bool | None = None
+    file_path: str | None = Field(default=None, max_length=1024)
+    directory: str | None = Field(default=None, max_length=1024)
+    recording_error: str | None = Field(default=None, max_length=512)
+    calibration_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    analysis_enabled: bool = False
+    analysis_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    analysis_models: list[Literal["classic", "labram", "cbramod"]] = Field(default_factory=list)
+
+
 class Manifest(Record):
     benchmark: str
     run_id: str
@@ -71,6 +86,7 @@ class Manifest(Record):
     finished_at: datetime | None = None
     elapsed_ms: float | None = None
     summary: dict[str, int] | None = None
+    eeg: EegExperimentLog | None = None
 
     def close(self, tasks: list[TaskRecord], *, interrupted: bool, cancelled: bool):
         self.finished_at = now()

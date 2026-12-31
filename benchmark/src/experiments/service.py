@@ -13,7 +13,7 @@ from .config import ExperimentSettings
 from .execution import Execution
 from .review import ReviewResult, review_run
 from .rounds import camel_keys
-from .state import ExperimentError, Manifest, now
+from .state import EegExperimentLog, ExperimentError, Manifest, now
 from .storage import ExperimentStore
 
 
@@ -187,7 +187,13 @@ class ExperimentService:
         active.execution = execution
         return execution
 
-    async def finish(self, run_id: str, *, interrupted: bool = False) -> dict:
+    async def finish(
+        self,
+        run_id: str,
+        *,
+        interrupted: bool = False,
+        eeg: EegExperimentLog | None = None,
+    ) -> dict:
         async with self.transition:
             active = self.active
             if not active or active.run.run_id != run_id:
@@ -195,6 +201,6 @@ class ExperimentService:
             cancelled = active.run.status == "RUNNING"
             if cancelled and active.execution:
                 await active.execution.cancel("服务中断" if interrupted else "实验提前结束")
-            self.store.finish(active.run, interrupted=interrupted, cancelled=cancelled)
+            self.store.finish(active.run, interrupted=interrupted, cancelled=cancelled, eeg=eeg)
             self.active = None
             return active.run.data()
