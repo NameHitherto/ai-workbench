@@ -603,7 +603,7 @@ def test_cors_and_validation(env):
             PREPARE, json={"participantId": "sub-01"}, headers={"Origin": "https://example.org"}
         )
         assert res.status_code == 403 and not env.calls
-        origin = "http://localhost:5173"
+        origin = "http://localhost:5174"
         res = client.post(PREPARE, json={"participantId": "sub-01"}, headers={"Origin": origin})
         assert res.headers["access-control-allow-origin"] == origin
         assert client.post(BASE + "/invalid/finish").status_code == 422

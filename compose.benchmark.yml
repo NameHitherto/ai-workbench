@@ -32,6 +32,8 @@ services:
       interval: 5s
       timeout: 4s
       retries: 15
+    ports:
+      - "127.0.0.1:8001:8001"
   benchmark-frontend:
     build: ./benchmark/frontend
     networks: [experiment]
@@ -39,7 +41,7 @@ services:
       engine:
         condition: service_healthy
     ports:
-      - "127.0.0.1:5174:80"
+      - "127.0.0.1:5174:5174"
 
 volumes:
   postgres_data:

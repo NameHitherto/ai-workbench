@@ -14,7 +14,7 @@ uv run benchmark serve --config configs/logiqa2/experiment.toml
 
 - 基址为 `http://127.0.0.1:8001`，可用 `--port` 改端口。参见 [Swagger UI](http://127.0.0.1:8001/docs) 和 [OpenAPI](http://127.0.0.1:8001/openapi.json)。
 - 仅在本机运行一个服务进程。请勿启动多个 worker 共享日志目录。服务无用户鉴权，日志含完整题目、提示词及模型输出。
-- 从浏览器直接跨域访问时，默认允许 `http://localhost:5173` 和 `http://127.0.0.1:5173`。用环境变量 `BENCHMARK_CORS_ORIGINS` 设置逗号分隔的完整来源，修改后重启服务。
+- 从浏览器直接跨域访问时，默认允许 `http://localhost:5174` 和 `http://127.0.0.1:5174`。用环境变量 `BENCHMARK_CORS_ORIGINS` 设置逗号分隔的完整来源，修改后重启服务。
 - 服务可在数据库和 Ollama 离线时启动并查询已有记录。启动服务不会自动创建实验。
 
 ### 前端同源代理

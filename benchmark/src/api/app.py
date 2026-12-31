@@ -42,7 +42,7 @@ def create_app(config: Path | None, client: Ollama, dsn: str | None, root: Path)
 
     app = FastAPI(title="Benchmark 实验引擎", version="1.0", lifespan=lifespan)
     app.state.services = services
-    origins = os.getenv("BENCHMARK_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    origins = os.getenv("BENCHMARK_CORS_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174")
     app.state.origins = [origin.strip() for origin in origins.split(",") if origin.strip()]
     app.add_middleware(
         CORSMiddleware,
