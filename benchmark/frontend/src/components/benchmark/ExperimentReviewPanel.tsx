@@ -463,6 +463,23 @@ export default function ExperimentReviewPanel({
         </div>
       </div>
 
+      {session.eeg?.recordingEnabled && (
+        <div
+          data-testid="review-eeg-file-path"
+          className="rounded-xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-800/60 px-3.5 py-2.5 text-xs space-y-1"
+        >
+          <span className="font-semibold text-indigo-800 dark:text-indigo-200 block">
+            本次实验脑电原始信号保存位置（已同步记录至实验日志与导出 JSON）
+          </span>
+          <p className="font-mono text-slate-700 dark:text-slate-200 break-all">
+            {session.eeg.filePath || session.eeg.directory || '未核实到原始文件路径'}
+          </p>
+          {session.eeg.recordingError && (
+            <p className="text-amber-700 dark:text-amber-300">{session.eeg.recordingError}</p>
+          )}
+        </div>
+      )}
+
       {/* 导出元数据表单 */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <label className="space-y-1">

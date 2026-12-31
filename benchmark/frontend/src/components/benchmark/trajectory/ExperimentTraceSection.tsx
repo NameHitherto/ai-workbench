@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  Brain,
   Clock,
   Cpu,
   Layers,
@@ -98,6 +99,35 @@ export default function ExperimentTraceSection({ trace }: ExperimentTraceSection
             </div>
           )}
         </div>
+
+        {trace.eeg && (trace.eeg.recordingEnabled || trace.eeg.analysisEnabled) && (
+          <div
+            data-testid="trace-eeg-summary"
+            className="rounded-xl border border-indigo-200/70 dark:border-indigo-800/50 bg-indigo-50/40 dark:bg-indigo-950/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <Brain className="w-4 h-4 text-indigo-500 shrink-0" />
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                脑电原始信号：
+              </span>
+              <span className="font-mono text-slate-700 dark:text-slate-200 break-all">
+                {trace.eeg.recordingEnabled
+                  ? trace.eeg.filePath || trace.eeg.directory || '未核实文件路径'
+                  : '未开启录制'}
+              </span>
+              {trace.eeg.fileVerified === true && (
+                <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                  已核验
+                </span>
+              )}
+            </div>
+            {trace.eeg.analysisEnabled && trace.eeg.analysisModels.length > 0 && (
+              <span className="font-mono text-[11px] text-indigo-700 dark:text-indigo-300">
+                走神分析模型：{trace.eeg.analysisModels.join(', ')}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 所有任务的预览卡片网格 */}

@@ -451,3 +451,64 @@ test('时钟对齐记录器：精确记录实验全节点、静默休息按键�
   assert.equal(fileName, 'logiqa2_study_sub-07_01234567_20261220-215509.json');
   assert.match(buildResearchExportFilename(session.runId, '被试/007'), /^logiqa2_study_被试-007_/);
 });
+
+test('脑电录制文件路径与实时分析事件完整写入会话与研究导出 JSON', () => {
+  let monoNow = 500;
+  const originEpoch = 1_766_230_000_000;
+  const recorder = new ExperimentSessionRecorder({
+    experiment: createSamplePreparedExperiment(),
+    paradigm: 'block_hold',
+    showBlockWaitProgress: false,
+    triggerBinding: DEFAULT_TRIGGER_BINDING,
+    initialParticipantId: 'sub-07',
+    clock: {
+      nowMono: () => monoNow,
+      nowEpoch: () => originEpoch + monoNow,
+      timeOrigin: originEpoch,
+      timeZone: 'Asia/Shanghai',
+      utcOffsetMinutes: 480,
+    },
+  });
+
+  recorder.startExperiment();
+  monoNow = 1200;
+  const eegCapture = {
+    installDir: 'C:\\Program Files (x86)\\Neuracle\\Neusen W',
+    recordingEnabled: true,
+    recordingId: 'a'.repeat(32),
+    recordingStatus: 'stopped',
+    fileVerified: true,
+    filePath: 'C:\\NeusenData\\sub-07\\exam-1\\data.bdf',
+    directory: 'C:\\NeusenData\\sub-07\\exam-1',
+    recordingError: null,
+    calibrationId: 'b'.repeat(32),
+    analysisEnabled: true,
+    analysisId: 'c'.repeat(32),
+    analysisModels: ['classic', 'labram'] as Array<'classic' | 'labram' | 'cbramod'>,
+    analysisEvents: [
+      {
+        type: 'prediction',
+        seq: 2,
+        time: 1766230001,
+        id: 'c'.repeat(32),
+        models: {
+          classic: { score: 0.72, mw: true },
+          labram: { score: 0.41, mw: false },
+        },
+        latencyMs: 35,
+      },
+    ],
+  };
+  const session = recorder.finalize(null, eegCapture);
+  assert.equal(session.eeg?.filePath, 'C:\\NeusenData\\sub-07\\exam-1\\data.bdf');
+  assert.equal(session.eeg?.analysisEvents.length, 1);
+
+  const exported = buildResearchExportPayload({
+    session,
+    reviewStatus: 'skipped_no_succeeded_items',
+    reviewResult: null,
+    evaluations: [],
+  });
+  assert.equal(exported.eeg?.filePath, 'C:\\NeusenData\\sub-07\\exam-1\\data.bdf');
+  assert.deepEqual(exported.eeg?.analysisModels, ['classic', 'labram']);
+});

@@ -26,6 +26,7 @@ import type {
   TriggerPressRecord,
   VisualWindow,
 } from '../../types/benchmarkExperiment';
+import type { EegSessionCapture } from '../../types/eeg';
 
 export interface ClockAdapter {
   nowMono: () => number;
@@ -1026,7 +1027,10 @@ export class ExperimentSessionRecorder {
     this.appendEvent('finish_requested', at);
   }
 
-  finalize(manifest: ExperimentManifest | null): CapturedExperimentSession {
+  finalize(
+    manifest: ExperimentManifest | null,
+    eegCapture?: EegSessionCapture | null,
+  ): CapturedExperimentSession {
     if (!this.started) {
       this.startExperiment();
     }
@@ -1088,6 +1092,7 @@ export class ExperimentSessionRecorder {
       interruptedByUser: this.interruptedByUser,
       clockAlignment,
       manifest: manifest ? structuredClone(manifest) : null,
+      ...(eegCapture ? { eeg: structuredClone(eegCapture) } : {}),
       items: structuredClone(this.orderedItems),
       triggerEvents: structuredClone(this.triggerEvents),
       timelineEvents: structuredClone(this.timelineEvents),
@@ -1332,6 +1337,7 @@ export function buildResearchExportPayload(
       engineManifest: session.manifest ? structuredClone(session.manifest) : null,
     },
     clockAlignment: structuredClone(session.clockAlignment),
+    ...(session.eeg ? { eeg: structuredClone(session.eeg) } : {}),
     participantRatingsSubmitted: buildReviewRequestItems(session),
     mindWanderingSummary: {
       mindWanderingItemIds,

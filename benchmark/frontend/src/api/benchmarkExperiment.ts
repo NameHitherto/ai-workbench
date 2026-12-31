@@ -11,6 +11,7 @@ import type {
   PreparedExperiment,
   StartedExperiment,
 } from '../types/benchmarkExperiment';
+import type { EegRunLogPayload } from '../types/eeg';
 
 const LOGIQA2_EXPERIMENTS_BASE = '/engine/api/v1/benchmarks/logiqa2/experiments';
 const PREPARE_TIMEOUT_MS = 330_000;
@@ -138,10 +139,11 @@ export const benchmarkExperimentApi = {
       data: { participantId },
     }),
 
-  finishLogiQa2Experiment: (runId: string) =>
+  finishLogiQa2Experiment: (runId: string, body?: { eeg?: EegRunLogPayload }) =>
     callEngineJson<ExperimentManifest>({
       method: 'POST',
       url: `${LOGIQA2_EXPERIMENTS_BASE}/${encodeURIComponent(runId)}/finish`,
+      ...(body?.eeg ? { data: { eeg: body.eeg } } : {}),
     }),
 
   reviewLogiQa2Experiment: (runId: string, body: ExperimentReviewRequest) =>

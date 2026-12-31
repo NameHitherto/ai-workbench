@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   AlertCircle,
+  Brain,
   CheckCircle2,
   FlaskConical,
   History,
@@ -372,6 +373,30 @@ export default function ExperimentEntryPanel() {
                   共 {lastManifest.summary.total} 题：成功 {lastManifest.summary.succeeded} · 失败{' '}
                   {lastManifest.summary.failed} · 跳过 {lastManifest.summary.skipped}
                 </p>
+              )}
+              {lastManifest.eeg?.recordingEnabled && (
+                <div
+                  data-testid="finished-eeg-path"
+                  className="flex flex-wrap items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 pt-1"
+                >
+                  <Brain className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <span className="font-semibold">脑电原始信号保存位置：</span>
+                  <span className="font-mono break-all">
+                    {lastManifest.eeg.filePath ||
+                      lastManifest.eeg.directory ||
+                      '未获取到核验文件路径'}
+                  </span>
+                  {lastManifest.eeg.fileVerified === true && (
+                    <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                      BDF 已核验
+                    </span>
+                  )}
+                  {lastManifest.eeg.recordingError && (
+                    <span className="text-amber-700 dark:text-amber-300">
+                      （{lastManifest.eeg.recordingError}）
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           </div>

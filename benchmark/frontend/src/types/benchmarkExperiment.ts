@@ -1,3 +1,5 @@
+import type { EegRunLogPayload, EegSessionCapture } from './eeg';
+
 export type ExperimentRunStatus = 'READY' | 'RUNNING' | 'COMPLETED' | 'STOPPED' | 'INTERRUPTED';
 
 export type ExperimentTaskStatus = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED';
@@ -160,6 +162,7 @@ export interface ExperimentManifest {
   finishedAt: string | null;
   elapsedMs: number | null;
   summary: ExperimentSummary | null;
+  eeg?: EegRunLogPayload | null;
 }
 
 export interface RawResponsePayload {
@@ -477,6 +480,7 @@ export interface CapturedExperimentSession {
   interruptedByUser: boolean;
   clockAlignment: ClockAlignmentMeta;
   manifest: ExperimentManifest | null;
+  eeg?: EegSessionCapture | null;
   items: CapturedItemSession[];
   triggerEvents: TriggerPressRecord[];
   timelineEvents: TimelineEventRecord[];
@@ -550,6 +554,7 @@ export interface ExperimentResearchExportPayload {
     engineManifest: ExperimentManifest | null;
   };
   clockAlignment: ClockAlignmentMeta;
+  eeg?: EegSessionCapture | null;
   participantRatingsSubmitted: ParticipantRatingItem[];
   mindWanderingSummary: {
     mindWanderingItemIds: number[];
