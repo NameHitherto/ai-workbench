@@ -1,5 +1,7 @@
 # Benchmark 实验引擎
 
+[Neusen W 脑电采集与 ROAMM 实时分析](docs/eeg.md) 使用根目录 `compose.benchmark.yml` 中的引擎。采集、校准和分析接口独立于题组实验，使用说明和验收方法见链接。
+
 这是独立的 Python 项目。CLI 支持单题推理和 Inspect AI 评分，HTTP 服务支持题组实验、按题执行、段落级 SSE、历史轨迹查询和结果复核。两者共用 LangGraph 和本机 Ollama 原生客户端，无需构建或启动面试平台。
 
 ## 独立前端
