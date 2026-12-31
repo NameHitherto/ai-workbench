@@ -64,6 +64,7 @@ class Stream(httpx.AsyncByteStream):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.delenv("BENCHMARK_CORS_ORIGINS", raising=False)
+    monkeypatch.delenv("BENCHMARK_TEST_PLAYBACK", raising=False)
     path = tmp_path / "experiment.toml"
     path.write_text('[experiment]\nname="test"\nitem_ids=[7, 4]\ninference_config="direct.toml"\n')
     config = tmp_path / "direct.toml"
@@ -807,6 +808,42 @@ def test_invalid_bounded_limits_fail_before_database_or_model_access(env):
         assert res.status_code == 422
         assert res.json()["data"]["stage"] == "config"
         assert not env.calls
+
+
+def test_fast_playback_shortens_only_display_times_and_freezes_them_per_run(env, monkeypatch):
+    with env.path.open("a") as file:
+        file.write("[playback]\ntokens_per_second=35.5\npost_stream_wait_seconds=1.5\n")
+    with TestClient(env.app) as client:
+        monkeypatch.setenv("BENCHMARK_TEST_PLAYBACK", "1")
+        prepared = prepare(client)
+        assert prepared["playback"] == {
+            "questionSeconds": 2,
+            "blockSeconds": 1,
+            "intervalSeconds": 1,
+            "tokensPerSecond": 35.5,
+            "postStreamWaitSeconds": 1.5,
+        }
+        monkeypatch.setenv("BENCHMARK_TEST_PLAYBACK", "0")
+        client.post(f"{BASE}/{prepared['runId']}/finish").raise_for_status()
+        trace = client.get(BASE + "/latest/trace").json()["data"]
+        assert trace["config"]["playback"] == trace["playback"] == prepared["playback"]
+        assert prepare(client)["playback"] == {
+            **prepared["playback"],
+            "questionSeconds": 10,
+            "blockSeconds": 5,
+            "intervalSeconds": 5,
+        }
+
+
+def test_shorter_custom_playback_is_preserved_in_test_mode(env, monkeypatch):
+    monkeypatch.setenv("BENCHMARK_TEST_PLAYBACK", "1")
+    with env.path.open("a") as file:
+        file.write("[playback]\nquestion_seconds=1\nblock_seconds=0.5\ninterval_seconds=0.25\n")
+    with TestClient(env.app) as client:
+        playback = prepare(client)["playback"]
+        assert playback["questionSeconds"] == 1
+        assert playback["blockSeconds"] == 0.5
+        assert playback["intervalSeconds"] == 0.25
 
 
 def test_custom_and_invalid_streaming_playback_settings(env):

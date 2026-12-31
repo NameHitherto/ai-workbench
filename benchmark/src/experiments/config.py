@@ -1,3 +1,4 @@
+import os
 import tomllib
 from pathlib import Path
 
@@ -42,4 +43,14 @@ class ExperimentSettings(Settings):
     def load(cls, path: Path) -> tuple["ExperimentSettings", Experiment]:
         with path.open("rb") as file:
             settings = cls.model_validate(tomllib.load(file))
+        if os.getenv("BENCHMARK_TEST_PLAYBACK") == "1":
+            playback = settings.playback
+            shortened = playback.model_copy(
+                update={
+                    "question_seconds": min(playback.question_seconds, 2.0),
+                    "block_seconds": min(playback.block_seconds, 1.0),
+                    "interval_seconds": min(playback.interval_seconds, 1.0),
+                }
+            )
+            settings = settings.model_copy(update={"playback": shortened})
         return settings, Experiment.load(path.parent / settings.experiment.inference_config)
