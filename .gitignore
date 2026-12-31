@@ -13,3 +13,4 @@ output/
 **/__pycache__/
 .claude/settings.local.json
 **/application-dev.yml
+.vscode/
