@@ -269,9 +269,6 @@ export default function ExperimentEntryPanel() {
               LogiQA 2.0 基准实验控制台
             </h2>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            连接本地 Benchmark 实验引擎执行环境预检、全屏按序推理播放与运行轨迹复盘
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

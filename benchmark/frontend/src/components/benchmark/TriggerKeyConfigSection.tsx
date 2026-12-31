@@ -204,9 +204,6 @@ export default function TriggerKeyConfigSection({
               全程静默无视觉干扰
             </span>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            实验期间被试不认可模型分析或答案时按下触发键即可标记该题，实验结束后自动发起复核
-          </p>
         </div>
       </div>
 

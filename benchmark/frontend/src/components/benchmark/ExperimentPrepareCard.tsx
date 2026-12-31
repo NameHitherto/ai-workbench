@@ -87,9 +87,6 @@ export default function ExperimentPrepareCard({
           <h3 className="text-base font-semibold text-slate-900 dark:text-white">
             正在执行实验准备与模型预加载…
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            依次校验只读题库、冻结提示词模板、检测 Ollama 模型能力并预加载驻留内存
-          </p>
         </div>
       </div>
     );
@@ -200,9 +197,6 @@ export default function ExperimentPrepareCard({
               runId: {prepared.runId}
             </span>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            模型已预加载，题组与提示词已冻结。确认被试 ID 后即可全屏开始实验。
-          </p>
         </div>
 
         <div>
@@ -370,9 +364,6 @@ export default function ExperimentPrepareCard({
                   默认隐藏
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                开启后在响应块停留等待阶段显示卡片底部的倒计时进度条
-              </p>
             </div>
           </div>
 
