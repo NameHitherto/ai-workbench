@@ -4,6 +4,27 @@
 
 这是独立的 Python 项目。CLI 支持单题推理和 Inspect AI 评分，HTTP 服务支持题组实验、按题执行、段落级 SSE、历史轨迹查询和结果复核。两者共用 LangGraph 和本机 Ollama 原生客户端，无需构建或启动面试平台。
 
+## Windows 一键启动
+
+先按[根目录说明](../README.md#获取与配置)配置根 `.env`，启动 Docker Desktop，安装 uv 和 Neusen W。在仓库根目录运行 `.\benchmark\start.ps1`，也可以在资源管理器中右键脚本，选择“使用 PowerShell 运行”。
+
+| 输入 | 操作 |
+| --- | --- |
+| 回车或 `1` | 执行 `docker compose -f compose.benchmark.yml up -d`，在后台运行 Neusen 控制工具 |
+| `2` | 执行 `docker compose -f compose.benchmark.yml up`，在当前终端显示日志。控制工具上线后启动模拟器，使用 `eeg_preset` 预设 |
+| `3` | 一键停止本次启动的 Docker 容器、Neusen 控制工具和脑电模拟器，保留数据卷和实验记录 |
+| `0` | 退出菜单 |
+
+选项 `2` 会把题目中心展示（N）、单块响应停留（M）、题前休息准备（O）分别从默认的 10、5、5 秒缩短至 2、1、1 秒。配置值更短时沿用原值。流式输出速率和打印后等待时间保持不变。选项 `1` 使用原始配置。请先结束当前实验再切换模式，重新准备实验后生效。
+
+打开[实验页面](http://127.0.0.1:5174/)。脚本默认使用 `C:\Program Files (x86)\Neuracle\Neusen W` 和微伏，可用 `-InstallDir` 和 `-Unit` 指定实际路径和单位。测试模式还需要带 NumPy 的 Python 3，模拟器目录默认为 `D:\Research\neusenw_simulator`，可用 `-SimulatorDir` 修改。已有工具会沿用原启动参数。工具日志在 `benchmark/logs/` 下。
+
+按[采集机说明](docs/eeg.md#采集机)连接设备并开启 DataService。模型推理需要另行提供本机 Ollama。
+
+**停止服务**时重新运行 `.\benchmark\start.ps1`，选择 `3`。测试模式下请在另一个终端操作，直接在前台按 Ctrl+C 可能停止共用的 PostgreSQL。若有待开始或进行中的实验，或脑电录制、校准、分析尚未结束，先在实验页面结束对应任务，再重试。
+
+脚本将本次启动的实例记录在 `benchmark/logs/launcher.json`。重复启动会保留已有记录。选项 `3` 会跳过启动前已运行的服务、后来被替换或重启的实例，以及其他服务仍在使用的共享 PostgreSQL。没有启动记录时不会停止任何服务。
+
 ## 独立前端
 
 在 frontend/ 下执行 pnpm install --frozen-lockfile 和 pnpm run dev。打开 http://127.0.0.1:5174 。开发代理直接访问本机 Python API。生产部署走根目录的 compose.benchmark.yml，项目内 Docker Compose 仅用于声明。
