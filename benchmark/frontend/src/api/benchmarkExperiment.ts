@@ -22,8 +22,14 @@ export class EngineApiError extends Error {
   readonly activeRunId?: string;
   readonly missingItemIds?: number[];
   readonly unexpectedItemIds?: number[];
+  readonly rawData?: Record<string, unknown>;
 
-  constructor(code: number, message: string, details?: PrepareErrorData | null) {
+  constructor(
+    code: number,
+    message: string,
+    details?: PrepareErrorData | null,
+    rawData?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = 'EngineApiError';
     this.code = code;
@@ -32,6 +38,7 @@ export class EngineApiError extends Error {
     this.activeRunId = details?.runId;
     this.missingItemIds = details?.missingItemIds;
     this.unexpectedItemIds = details?.unexpectedItemIds;
+    this.rawData = rawData;
   }
 }
 
@@ -55,7 +62,7 @@ function extractPrepareErrorData(rawData: unknown): PrepareErrorData | null {
   };
 }
 
-async function callEngineJson<T>(config: AxiosRequestConfig): Promise<T> {
+export async function callEngineJson<T>(config: AxiosRequestConfig): Promise<T> {
   const response = await axios.request<unknown>({
     ...config,
     // 引擎走 Vite / Nginx 同源代理 /engine/，不拼接 Java 服务的 VITE_API_BASE_URL
@@ -69,10 +76,15 @@ async function callEngineJson<T>(config: AxiosRequestConfig): Promise<T> {
     if (response.status >= 200 && response.status < 300 && payload.code === 200) {
       return payload.data as T;
     }
+    const rawData =
+      payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+        ? (payload.data as Record<string, unknown>)
+        : undefined;
     throw new EngineApiError(
       payload.code || response.status || 500,
       payload.message || `引擎请求失败（HTTP ${response.status}）`,
       extractPrepareErrorData(payload.data),
+      rawData,
     );
   }
 
