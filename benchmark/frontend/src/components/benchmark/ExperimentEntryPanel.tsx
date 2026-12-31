@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   AlertCircle,
   Brain,
@@ -13,6 +13,7 @@ import {
   benchmarkExperimentApi,
   EngineApiError,
 } from '../../api/benchmarkExperiment';
+import { eegApi } from '../../api/eeg';
 import { getErrorMessage } from '../../api/request';
 import type {
   CapturedExperimentSession,
@@ -23,6 +24,14 @@ import type {
   PreparedExperiment,
   TriggerBindingConfig,
 } from '../../types/benchmarkExperiment';
+import type {
+  EegCheckReport,
+} from '../../types/eeg';
+import {
+  DEFAULT_EEG_INSTALL_DIR,
+  isValidWindowsInstallDir,
+} from './eegHelpers';
+import EegSystemPanel from './EegSystemPanel';
 import {
   formatDurationMs,
   formatRunStatusMeta,
@@ -38,7 +47,34 @@ import ExperimentPrepareCard, {
 import ExperimentReviewPanel from './ExperimentReviewPanel';
 import ExperimentTraceSection from './trajectory/ExperimentTraceSection';
 
+const EEG_INSTALL_DIR_STORAGE_KEY = 'benchmark.eeg.installDir';
+
+function loadSavedInstallDir(): string {
+  try {
+    return window.localStorage.getItem(EEG_INSTALL_DIR_STORAGE_KEY) || DEFAULT_EEG_INSTALL_DIR;
+  } catch {
+    return DEFAULT_EEG_INSTALL_DIR;
+  }
+}
+
+function saveInstallDir(value: string): void {
+  try {
+    window.localStorage.setItem(EEG_INSTALL_DIR_STORAGE_KEY, value);
+  } catch {
+    // 忽略浏览器隐私模式存储异常
+  }
+}
+
 export default function ExperimentEntryPanel() {
+  const [eegInstallDir, setEegInstallDir] = useState<string>(loadSavedInstallDir);
+  const [eegCheckedDir, setEegCheckedDir] = useState<string>('');
+  const [eegCheckReport, setEegCheckReport] = useState<EegCheckReport | null>(null);
+  const [eegChecking, setEegChecking] = useState(false);
+  const [eegCheckError, setEegCheckError] = useState('');
+  const [eegLaunching, setEegLaunching] = useState(false);
+  const [eegLaunchMessage, setEegLaunchMessage] = useState('');
+  const [eegLaunchError, setEegLaunchError] = useState('');
+
   const [preparing, setPreparing] = useState(false);
   const [resolvingConflict, setResolvingConflict] = useState(false);
   const [cancellingPrepared, setCancellingPrepared] = useState(false);
@@ -77,6 +113,72 @@ export default function ExperimentEntryPanel() {
   const validId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)
     && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(id);
   const preparationLocked = preparing || resolvingConflict || Boolean(prepared) || Boolean(activeRun);
+  const eegChecked = Boolean(
+    eegCheckReport?.controllerOnline && eegCheckedDir === eegInstallDir.trim(),
+  );
+
+  const handleChangeEegInstallDir = (value: string) => {
+    setEegInstallDir(value);
+    if (value.trim() !== eegCheckedDir) {
+      setEegCheckReport(null);
+      setEegCheckError('');
+      setEegLaunchMessage('');
+      setEegLaunchError('');
+    }
+  };
+
+  const handleCheckEeg = useCallback(async (confirmCapFor?: string) => {
+    const targetDir = eegInstallDir.trim();
+    if (!isValidWindowsInstallDir(targetDir)) {
+      return;
+    }
+    setEegChecking(true);
+    setEegCheckError('');
+    setEegLaunchError('');
+    try {
+      const report = await eegApi.checkEeg(targetDir, 'inspect', confirmCapFor);
+      setEegCheckReport(report);
+      if (report.controllerOnline) {
+        setEegCheckedDir(targetDir);
+        saveInstallDir(targetDir);
+      } else {
+        setEegCheckedDir('');
+      }
+    } catch (err) {
+      setEegCheckReport(null);
+      setEegCheckedDir('');
+      setEegCheckError(getErrorMessage(err));
+    } finally {
+      setEegChecking(false);
+    }
+  }, [eegInstallDir]);
+
+  const handleLaunchEeg = useCallback(async () => {
+    const targetDir = eegInstallDir.trim();
+    if (!eegChecked || !isValidWindowsInstallDir(targetDir)) {
+      return;
+    }
+    setEegLaunching(true);
+    setEegLaunchError('');
+    setEegLaunchMessage('');
+    try {
+      const res = await eegApi.launchEeg(targetDir);
+      const pidText = res.pid ? `（PID: ${res.pid}）` : '';
+      if (res.alreadyRunning) {
+        setEegLaunchMessage(
+          `Neusen W 采集系统已在运行中${pidText}。请在 Recorder 窗口选择当前被试并开启 DataService 后点击“检验连通性”。`,
+        );
+      } else {
+        setEegLaunchMessage(
+          `已启动 Neusen W 采集系统${pidText}。请在软件中打开 Recorder 预览窗口、核对被试并开启 DataService 全导转发后重新点击“检验连通性”。`,
+        );
+      }
+    } catch (err) {
+      setEegLaunchError(getErrorMessage(err));
+    } finally {
+      setEegLaunching(false);
+    }
+  }, [eegChecked, eegInstallDir]);
 
   const handlePrepare = async () => {
     if (!validId) return;
@@ -261,6 +363,21 @@ export default function ExperimentEntryPanel() {
 
   return (
     <div className="space-y-6">
+      {/* EEG 采集系统控制台卡片（位于 LogiQA 2.0 控制台上方） */}
+      <EegSystemPanel
+        installDir={eegInstallDir}
+        onChangeInstallDir={handleChangeEegInstallDir}
+        checkReport={eegCheckReport}
+        checking={eegChecking}
+        checkError={eegCheckError}
+        launching={eegLaunching}
+        launchMessage={eegLaunchMessage}
+        launchError={eegLaunchError}
+        locked={Boolean(activeRun)}
+        onCheck={(session) => void handleCheckEeg(session)}
+        onLaunch={() => void handleLaunchEeg()}
+      />
+
       {/* 顶部主操作卡片：实验准备 & 查询上次运行轨迹 */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
